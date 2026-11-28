@@ -118,6 +118,8 @@ pub struct DataEdit {
     pub name: String,
     pub original: Vec<(String, String)>,
     pub values: Vec<(String, String)>,
+    /// Secret keys shown as base64 because they are binary (`cluster::raw_keys`).
+    pub raw: Vec<String>,
 }
 
 /// The resource currently open in the drawer.

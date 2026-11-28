@@ -213,10 +213,32 @@ fn only_the_changed_keys_are_patched() {
     let edited = data_pairs(&[("a", "1"), ("b", "3")]);
     let changed = changed_entries(&original, &edited);
     assert_eq!(changed, data_pairs(&[("b", "3")]));
-    assert_eq!(data_patch(&changed, false), json!({ "data": { "b": "3" } }));
+    assert_eq!(
+        data_patch(&changed, false, &[]),
+        json!({ "data": { "b": "3" } })
+    );
     // a secret's values go back base64-encoded
     assert_eq!(
-        data_patch(&changed, true),
+        data_patch(&changed, true, &[]),
         json!({ "data": { "b": "Mw==" } })
+    );
+}
+
+#[test]
+fn a_binary_secret_value_is_not_encoded_twice() {
+    // 0xff 0xfe is not UTF-8, so the drawer shows it as the base64 it is
+    let object: DynamicObject = serde_json::from_value(json!({
+        "apiVersion": "v1",
+        "kind": "Secret",
+        "metadata": { "name": "keystore" },
+        "data": { "jks": "//4=", "user": "YWRtaW4=" }
+    }))
+    .unwrap();
+    let raw = raw_keys(&object, true);
+    assert_eq!(raw, vec!["jks".to_string()]);
+    let changed = data_pairs(&[("jks", "//8="), ("user", "root")]);
+    assert_eq!(
+        data_patch(&changed, true, &raw),
+        json!({ "data": { "jks": "//8=", "user": "cm9vdA==" } })
     );
 }
