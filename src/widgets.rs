@@ -127,12 +127,31 @@ pub fn fmt_bytes(bytes: f64) -> String {
 /// same diff before an apply. `similar` supplies the algorithm so the diff is
 /// not hand-rolled.
 pub fn yaml_diff(ui: &mut Ui, before: &str, after: &str) {
-    let diff = similar::TextDiff::from_lines(before, after);
-    let text = diff
-        .unified_diff()
-        .context_radius(3)
-        .header("current", "edited")
-        .to_string();
+    // The dialog repaints every frame and a diff of a large manifest is not
+    // cheap: compute it once per (before, after) pair and keep it in egui's
+    // temporary memory.
+    let key = {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        before.hash(&mut hasher);
+        after.hash(&mut hasher);
+        egui::Id::new(("yaml-diff", hasher.finish()))
+    };
+    let cached = ui
+        .ctx()
+        .data(|data| data.get_temp::<std::sync::Arc<String>>(key));
+    let text = cached.unwrap_or_else(|| {
+        let diff = similar::TextDiff::from_lines(before, after);
+        let text = std::sync::Arc::new(
+            diff.unified_diff()
+                .context_radius(3)
+                .header("current", "edited")
+                .to_string(),
+        );
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(key, text.clone()));
+        text
+    });
 
     for line in text.lines() {
         let color = if line.starts_with("+++") || line.starts_with("---") {

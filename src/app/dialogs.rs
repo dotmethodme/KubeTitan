@@ -93,6 +93,10 @@ impl App {
     /// Vue's `ResourceYamlApplyDialog`, driven by `widgets::yaml_apply_dialog`:
     /// the diff of the draft, then a server-side apply.
     pub(super) fn yaml_apply_dialog(&mut self, ctx: &egui::Context) {
+        // runs every frame: nothing to clone while the dialog is closed
+        if !self.yaml_review {
+            return;
+        }
         let (Some(Ok(shown)), Some(draft)) = (self.yaml.clone(), self.yaml_draft.clone()) else {
             // the drawer or the editor went away while the dialog was open
             self.yaml_review = false;

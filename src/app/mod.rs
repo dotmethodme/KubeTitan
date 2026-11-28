@@ -210,6 +210,12 @@ pub struct App {
     /// Per `cluster::Source`, bumped on each watcher restart; see
     /// `watch::forward_watch`.
     watch_generation: [u64; 3],
+    /// Bumped by `stores_changed` whenever the object, pod or metrics stores
+    /// change; the caches below are valid for one revision.
+    store_rev: u64,
+    /// `ordered`'s row keys for (revision, query).
+    ordered_cache: std::cell::RefCell<Option<(u64, String, Vec<String>)>>,
+    metrics_cache: std::cell::RefCell<Option<(u64, std::rc::Rc<MetricsIndex>)>>,
     /// Whether the log pane follows the tail, and whether it wraps long lines.
     /// Wrapping on is the Vue's default (`useLogs`), and it is the one that
     /// shows the whole line in a narrow drawer; off, the pane scrolls sideways.
@@ -340,6 +346,9 @@ impl App {
             log_tasks: Vec::new(),
             log_generation: 0,
             watch_generation: [0; 3],
+            store_rev: 0,
+            ordered_cache: Default::default(),
+            metrics_cache: Default::default(),
             log_container: None,
             log_follow: true,
             log_wrap: true,

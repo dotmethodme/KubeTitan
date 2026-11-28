@@ -24,6 +24,7 @@ impl App {
             return;
         };
         self.objects.clear();
+        self.stores_changed();
         self.store_kind = Some(kind_id);
         self.loading = true;
         self.load_started = Instant::now();
@@ -48,6 +49,7 @@ impl App {
                 task.abort();
             }
             self.metrics.clear();
+            self.stores_changed();
         }
     }
 
@@ -56,6 +58,7 @@ impl App {
             task.abort();
         }
         self.metrics.clear();
+        self.stores_changed();
         let generation = self.next_watch_generation(cluster::Source::Metrics);
         let task = cluster::start_metrics_watcher(
             &self.rt,
@@ -255,6 +258,7 @@ impl App {
             }
             return;
         }
+        self.stores_changed();
         let map = match source {
             cluster::Source::Main => &mut self.objects,
             cluster::Source::Pods => &mut self.pods,

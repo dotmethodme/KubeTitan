@@ -303,15 +303,20 @@ fn search_band(ui: &mut Ui, app: &App, rect: egui::Rect) -> bool {
     } else {
         (app.palette_query.as_str(), theme::FG)
     };
-    p.text(
+    let drawn = p.text(
         text_pos,
         Align2::LEFT_CENTER,
         text,
         egui::FontId::proportional(14.0),
         color,
     );
-    // caret after the query text (approximate advance: 8px/char)
-    let caret_x = text_pos.x + app.palette_query.chars().count() as f32 * 8.0;
+    // caret right after the query as laid out: a fixed 8px per char drifted off
+    // proportional text, and further for wide characters
+    let caret_x = if app.palette_query.is_empty() {
+        text_pos.x
+    } else {
+        drawn.right()
+    };
     p.line_segment(
         [
             egui::pos2(caret_x, rect.center().y - 9.0),

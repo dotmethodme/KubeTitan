@@ -96,9 +96,11 @@ pub fn api_for(client: Client, kind: &Kind, ns: &str) -> Api<DynamicObject> {
     }
 }
 
-/// Keep the log buffer bounded; called by the UI after each append.
+/// Keep the log buffer bounded; called by the UI after each append. It trims
+/// in batches: dropping one line from the front of a full `Vec` shifts all
+/// 5000 entries, and a chatty pod did that for every line it printed.
 pub fn cap_logs(logs: &mut Vec<String>) {
-    if logs.len() > LOG_BUFFER_LINES {
+    if logs.len() > LOG_BUFFER_LINES + LOG_BUFFER_LINES / 10 {
         let excess = logs.len() - LOG_BUFFER_LINES;
         logs.drain(..excess);
     }

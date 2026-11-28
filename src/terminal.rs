@@ -597,8 +597,26 @@ impl Style {
 fn vt_color(color: vt100::Color, default: Color32) -> Color32 {
     match color {
         vt100::Color::Default => default,
-        vt100::Color::Idx(index) => ANSI[(index & 0x0f) as usize],
+        vt100::Color::Idx(index) => indexed_color(index),
         vt100::Color::Rgb(r, g, b) => Color32::from_rgb(r, g, b),
+    }
+}
+
+/// The xterm 256-colour palette: 0-15 are the theme's ANSI colours, 16-231 a
+/// 6x6x6 cube, 232-255 a grey ramp. Folding all of it onto the first 16 (as
+/// `index & 0x0f` did) painted `ls --color` and most prompts in wrong colours.
+pub(crate) fn indexed_color(index: u8) -> Color32 {
+    match index {
+        0..=15 => ANSI[index as usize],
+        16..=231 => {
+            let level = |n: u8| if n == 0 { 0 } else { 55 + n * 40 };
+            let i = index - 16;
+            Color32::from_rgb(level(i / 36), level((i / 6) % 6), level(i % 6))
+        }
+        _ => {
+            let grey = 8 + (index - 232) * 10;
+            Color32::from_rgb(grey, grey, grey)
+        }
     }
 }
 

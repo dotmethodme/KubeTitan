@@ -11,7 +11,30 @@ impl App {
     /// screenful at a time and asks for those rows one at a time, so extracting
     /// every row's cells up front is work nobody sees: a thousand-pod cluster
     /// paid for a thousand extractions to paint thirty.
+    ///
+    /// The order itself is cached until the store or the query changes: the
+    /// search walks every string of every object, and the app repaints on
+    /// every hover and scroll, not only when the cluster changes.
     pub fn ordered(&self, _kind: &Kind) -> Vec<&DynamicObject> {
+        let mut cache = self.ordered_cache.borrow_mut();
+        let fresh = cache
+            .as_ref()
+            .is_some_and(|(rev, query, _)| *rev == self.store_rev && *query == self.query);
+        if !fresh {
+            let keys = self
+                .sorted_matches()
+                .into_iter()
+                .map(cluster::obj_key)
+                .collect();
+            *cache = Some((self.store_rev, self.query.clone(), keys));
+        }
+        let (_, _, keys) = cache.as_ref().expect("filled above");
+        keys.iter()
+            .filter_map(|key| self.objects.get(key))
+            .collect()
+    }
+
+    fn sorted_matches(&self) -> Vec<&DynamicObject> {
         let mut objects: Vec<&DynamicObject> = self
             .objects
             .values()
@@ -65,9 +88,24 @@ impl App {
             .map(|s| format!("{}/{}", s.namespace, s.name))
     }
 
-    /// Pod metrics for the pods view, rebuilt from the metrics objects.
-    pub(crate) fn metrics(&self) -> MetricsIndex {
-        cluster::metrics_index(self.metrics.values())
+    /// Pod metrics for the pods view, rebuilt from the metrics objects only when
+    /// the store has changed since the last frame asked.
+    pub(crate) fn metrics(&self) -> std::rc::Rc<MetricsIndex> {
+        let mut cache = self.metrics_cache.borrow_mut();
+        match cache.as_ref() {
+            Some((rev, index)) if *rev == self.store_rev => index.clone(),
+            _ => {
+                let index = std::rc::Rc::new(cluster::metrics_index(self.metrics.values()));
+                *cache = Some((self.store_rev, index.clone()));
+                index
+            }
+        }
+    }
+
+    /// Something in the object, pod or metrics stores changed: cached orders
+    /// and indexes built from them are stale.
+    pub(super) fn stores_changed(&mut self) {
+        self.store_rev += 1;
     }
 
     /// Counts shown on the dashboard.

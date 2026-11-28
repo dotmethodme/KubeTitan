@@ -76,6 +76,7 @@ impl App {
         self.objects.clear();
         self.pods.clear();
         self.metrics.clear();
+        self.stores_changed();
         self.events.clear();
         self.apps.clear();
         self.namespaces.clear();
