@@ -130,6 +130,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         return;
     }
 
+    // Read this frame's typing before matching, so the list on screen and the
+    // row Enter runs are both for the query as it now stands.
+    read_typing(app, ctx);
+
     // Vue: `ns:` and `ctx:` typed in the palette narrow it to that list; Ctrl+.
     // and Ctrl+, open the palette already in that mode
     let raw = app.palette_query.to_lowercase();
@@ -241,8 +245,10 @@ fn body_bands(box_rect: egui::Rect) -> Bands {
 }
 
 /// Type-to-filter: the palette holds no focused widget, so it reads the raw
-/// text events itself.
+/// text events itself. A changed query puts the highlight back on the best
+/// match, so Enter after typing never runs a row picked for the old query.
 fn read_typing(app: &mut App, ctx: &egui::Context) {
+    let before = app.palette_query.len();
     ctx.input(|i| {
         for ev in &i.raw.events {
             match ev {
@@ -264,6 +270,9 @@ fn read_typing(app: &mut App, ctx: &egui::Context) {
             }
         }
     });
+    if app.palette_query.len() != before {
+        app.palette_sel = 0;
+    }
 }
 
 /// The search band: glyph, the query or its placeholder, the caret, and the ESC
@@ -439,7 +448,6 @@ fn palette_body(
     matches: &[Cmd],
     accept: bool,
 ) -> bool {
-    read_typing(app, ctx);
     let bands = body_bands(box_rect);
 
     let mut close = search_band(ui, app, bands.search);
