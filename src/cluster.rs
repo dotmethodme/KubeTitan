@@ -650,39 +650,66 @@ pub fn patch_data(
     });
 }
 
+/// The draft must still name the object it was opened on. A missing namespace
+/// is filled in from the selection (kubectl would use its own default, which
+/// is how an edit in `prod` used to land in `default`).
+pub fn check_apply_target(object: &mut DynamicObject, ns: &str, name: &str) -> Result<(), String> {
+    match object.metadata.name.as_deref() {
+        None => return Err("the YAML has no metadata.name".to_string()),
+        Some(drafted) if drafted != name => {
+            return Err(format!(
+                "the YAML names \u{201c}{drafted}\u{201d}, but this drawer edits \u{201c}{name}\u{201d}; \
+                 renaming would create a second object"
+            ));
+        }
+        Some(_) => {}
+    }
+    match object.metadata.namespace.as_deref() {
+        None | Some("") if !ns.is_empty() => object.metadata.namespace = Some(ns.to_string()),
+        Some(drafted) if drafted != ns && !drafted.is_empty() => {
+            return Err(format!(
+                "the YAML is in namespace \u{201c}{drafted}\u{201d}, but this object is in \u{201c}{ns}\u{201d}"
+            ));
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 /// Server-side apply, the equivalent of the Wails app's
 /// `kubectl apply --server-side --field-manager kubetitan [--force-conflicts]`:
-/// the object's identity is read from the YAML itself, as kubectl reads it from
-/// the file. Returns kubectl's sentence (`deployment.apps/blog configured`).
+/// the edit applies to the object the drawer shows (`ns`/`name`), and a draft
+/// that renames it or moves it to another namespace is refused rather than
+/// creating a second object. Returns kubectl's sentence
+/// (`deployment.apps/blog configured`).
+#[allow(clippy::too_many_arguments)]
 pub fn apply_yaml(
     rt: &tokio::runtime::Runtime,
     client: Client,
     kind: &'static Kind,
+    ns: String,
+    name: String,
     yaml: String,
     force: bool,
     tx: Sender<Result<String, String>>,
 ) -> JoinHandle<()> {
     rt.spawn(async move {
-        let object: DynamicObject = match serde_yaml::from_str(&yaml) {
+        let mut object: DynamicObject = match serde_yaml::from_str(&yaml) {
             Ok(object) => object,
             Err(e) => {
                 let _ = tx.send(Err(format!("invalid YAML: {e}")));
                 return;
             }
         };
-        let Some(name) = object.metadata.name.clone() else {
-            let _ = tx.send(Err("the YAML has no metadata.name".to_string()));
+        if let Err(e) = check_apply_target(&mut object, &ns, &name) {
+            let _ = tx.send(Err(e));
             return;
-        };
-        let ns = object
-            .metadata
-            .namespace
-            .clone()
-            .unwrap_or_else(|| "default".to_string());
-        // the resourceVersion we sent back tells us whether the apiserver
-        // changed anything: SSA does not bump it on a no-op, like kubectl's
-        // "unchanged"
-        let sent_rv = object.metadata.resource_version.clone();
+        }
+        // The resourceVersion shown was current when the tab was fetched. Sent
+        // back, SSA treats it as a precondition and a busy object (a Deployment
+        // whose status moves every few seconds) answers 409. It is kept only to
+        // tell "unchanged" from "configured": SSA does not bump it on a no-op.
+        let sent_rv = object.metadata.resource_version.take();
 
         let api = api_for(client, kind, &ns);
         let params = if force {

@@ -242,3 +242,29 @@ fn a_binary_secret_value_is_not_encoded_twice() {
         json!({ "data": { "jks": "//8=", "user": "cm9vdA==" } })
     );
 }
+
+fn drafted(metadata: serde_json::Value) -> DynamicObject {
+    serde_json::from_value(json!({
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": metadata,
+    }))
+    .unwrap()
+}
+
+#[test]
+fn an_apply_fills_in_the_drawers_namespace() {
+    let mut object = drafted(json!({ "name": "blog" }));
+    assert_eq!(check_apply_target(&mut object, "prod", "blog"), Ok(()));
+    assert_eq!(object.metadata.namespace.as_deref(), Some("prod"));
+}
+
+#[test]
+fn an_apply_cannot_rename_or_move_the_object() {
+    let mut renamed = drafted(json!({ "name": "blog-2", "namespace": "prod" }));
+    assert!(check_apply_target(&mut renamed, "prod", "blog").is_err());
+    let mut moved = drafted(json!({ "name": "blog", "namespace": "staging" }));
+    assert!(check_apply_target(&mut moved, "prod", "blog").is_err());
+    let mut nameless = drafted(json!({ "namespace": "prod" }));
+    assert!(check_apply_target(&mut nameless, "prod", "blog").is_err());
+}

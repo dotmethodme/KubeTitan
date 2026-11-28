@@ -53,9 +53,10 @@ pub enum Msg {
     /// A confirmation or failure from `cluster.rs`, tagged so it can be routed
     /// (see `notice.rs`).
     Status(String),
-    Yaml(Result<String, String>),
+    /// a fetched manifest, tagged with `yaml::yaml_tag` of the object asked for
+    Yaml(String, Result<String, String>),
     /// server-side apply outcome: kubectl's sentence, or the failure
-    YamlApplied(Result<String, String>),
+    YamlApplied(String, Result<String, String>),
     /// informer events: the UI thread owns the object maps
     Watch(cluster::Source, cluster::Watch),
     /// dashboard event feed snapshot
@@ -432,8 +433,8 @@ impl eframe::App for App {
                         self.notice = Some(notice);
                     }
                 }
-                Msg::Yaml(res) => self.yaml = Some(res),
-                Msg::YamlApplied(res) => self.on_yaml_applied(res),
+                Msg::Yaml(tag, res) => self.on_yaml(tag, res),
+                Msg::YamlApplied(tag, res) => self.on_yaml_applied(tag, res),
                 Msg::Watch(source, event) => self.apply_watch(source, event),
                 Msg::Events(rows) => self.events = rows,
                 Msg::Apps(rows) => self.apps = rows,
