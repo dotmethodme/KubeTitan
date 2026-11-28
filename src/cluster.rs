@@ -460,7 +460,7 @@ pub fn delete(
     ns: String,
     name: String,
     tx: Sender<String>,
-) -> JoinHandle<()> {
+) {
     rt.spawn(async move {
         let api = api_for(client, kind, &ns);
         let msg = match api.delete(&name, &DeleteParams::default()).await {
@@ -468,7 +468,7 @@ pub fn delete(
             Err(e) => notice::err(format!("delete {name}: {e}")),
         };
         let _ = tx.send(msg);
-    })
+    });
 }
 
 /// Rolling restart: bump the pod template's `restartedAt` annotation, exactly
@@ -480,7 +480,7 @@ pub fn restart(
     ns: String,
     name: String,
     tx: Sender<String>,
-) -> JoinHandle<()> {
+) {
     rt.spawn(async move {
         let api = api_for(client, kind, &ns);
         let now = jiff::Timestamp::now().to_string();
@@ -497,7 +497,7 @@ pub fn restart(
             Err(e) => notice::err(format!("restart {name}: {e}")),
         };
         let _ = tx.send(msg);
-    })
+    });
 }
 
 /// Scale a workload.
@@ -509,7 +509,7 @@ pub fn scale(
     name: String,
     replicas: i64,
     tx: Sender<String>,
-) -> JoinHandle<()> {
+) {
     rt.spawn(async move {
         let api = api_for(client, kind, &ns);
         let patch = json!({ "spec": { "replicas": replicas } });
@@ -521,7 +521,7 @@ pub fn scale(
             Err(e) => notice::err(format!("scale {name}: {e}")),
         };
         let _ = tx.send(msg);
-    })
+    });
 }
 
 /// Drops `metadata.managedFields` from an object's data. It is the apiserver's
@@ -560,6 +560,26 @@ pub fn data_entries(object: &DynamicObject, is_secret: bool) -> Vec<(String, Str
     entries
 }
 
+/// The secret keys `data_entries` shows as raw base64 because they do not
+/// decode to text (a keystore, a DER certificate). An edit of one is already
+/// base64 and must not be encoded a second time.
+pub fn raw_keys(object: &DynamicObject, is_secret: bool) -> Vec<String> {
+    if !is_secret {
+        return Vec::new();
+    }
+    object
+        .data
+        .get("data")
+        .and_then(|data| data.as_object())
+        .map(|map| {
+            map.iter()
+                .filter(|(_, value)| decode_base64(value.as_str().unwrap_or_default()).is_none())
+                .map(|(key, _)| key.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn decode_base64(text: &str) -> Option<String> {
     use base64::Engine as _;
     let bytes = base64::engine::general_purpose::STANDARD
@@ -586,12 +606,17 @@ pub fn changed_entries(
 }
 
 /// The merge patch for an edit: the changed keys only, base64-encoded again when
-/// the object is a secret.
-pub fn data_patch(changed: &[(String, String)], is_secret: bool) -> serde_json::Value {
+/// the object is a secret, except for `raw` keys, which were shown and edited
+/// as base64 already.
+pub fn data_patch(
+    changed: &[(String, String)],
+    is_secret: bool,
+    raw: &[String],
+) -> serde_json::Value {
     use base64::Engine as _;
     let mut data = serde_json::Map::new();
     for (key, value) in changed {
-        let encoded = if is_secret {
+        let encoded = if is_secret && !raw.contains(key) {
             base64::engine::general_purpose::STANDARD.encode(value)
         } else {
             value.clone()
@@ -601,19 +626,19 @@ pub fn data_patch(changed: &[(String, String)], is_secret: bool) -> serde_json::
     serde_json::json!({ "data": data })
 }
 
-/// Write a secret's or configmap's values back.
+/// Write a secret's or configmap's values back. `patch` is `data_patch`'s
+/// output, already `{"data": …}`, and is sent as it is.
 pub fn patch_data(
     rt: &tokio::runtime::Runtime,
     client: Client,
     kind: &'static Kind,
     ns: String,
     name: String,
-    data: serde_json::Value,
+    patch: serde_json::Value,
     tx: Sender<String>,
-) -> JoinHandle<()> {
+) {
     rt.spawn(async move {
         let api = api_for(client, kind, &ns);
-        let patch = serde_json::json!({ "data": data });
         let msg = match api
             .patch(&name, &PatchParams::default(), &Patch::Merge(&patch))
             .await
@@ -622,7 +647,7 @@ pub fn patch_data(
             Err(e) => notice::err(format!("save {name}: {e}")),
         };
         let _ = tx.send(msg);
-    })
+    });
 }
 
 /// Server-side apply, the equivalent of the Wails app's

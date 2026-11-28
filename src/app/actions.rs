@@ -59,13 +59,15 @@ impl App {
         name: &str,
         object: &DynamicObject,
     ) {
-        let entries = cluster::data_entries(object, kind.id == "secrets");
+        let is_secret = kind.id == "secrets";
+        let entries = cluster::data_entries(object, is_secret);
         self.data_edit = Some(DataEdit {
             kind,
             namespace: namespace.to_string(),
             name: name.to_string(),
             original: entries.clone(),
             values: entries,
+            raw: cluster::raw_keys(object, is_secret),
         });
     }
 
@@ -83,9 +85,9 @@ impl App {
         if changed.is_empty() {
             return;
         }
-        let patch = cluster::data_patch(&changed, edit.kind.id == "secrets");
+        let patch = cluster::data_patch(&changed, edit.kind.id == "secrets", &edit.raw);
         let tx = self.status_tx();
-        let task = cluster::patch_data(
+        cluster::patch_data(
             &self.rt,
             self.client.clone(),
             edit.kind,
@@ -94,7 +96,6 @@ impl App {
             patch,
             tx,
         );
-        self.log_tasks.push(task);
     }
 
     pub(super) fn save_favorites(&mut self) {
@@ -152,7 +153,8 @@ impl App {
             .get("spec")
             .and_then(|s| s.get("replicas"))
             .and_then(|r| r.as_i64())
-            .unwrap_or(0);
+            // the apiserver defaults an unset spec.replicas to 1
+            .unwrap_or(1);
         self.pending = Some(Pending {
             kind,
             namespace: obj.metadata.namespace.clone().unwrap_or_default(),
@@ -184,9 +186,12 @@ impl App {
             return;
         };
         let tx = self.status_tx();
+        // Mutations run detached: a delete the user confirmed must finish and
+        // report, even if the drawer closes or the selection moves meanwhile.
+        // (They used to sit in `log_tasks`, which every selection change aborts.)
         match pending.action {
             Action::Delete => {
-                let task = cluster::delete(
+                cluster::delete(
                     &self.rt,
                     self.client.clone(),
                     pending.kind,
@@ -194,10 +199,9 @@ impl App {
                     pending.name.clone(),
                     tx,
                 );
-                self.log_tasks.push(task);
             }
             Action::Restart => {
-                let task = cluster::restart(
+                cluster::restart(
                     &self.rt,
                     self.client.clone(),
                     pending.kind,
@@ -205,10 +209,9 @@ impl App {
                     pending.name.clone(),
                     tx,
                 );
-                self.log_tasks.push(task);
             }
             Action::Scale => {
-                let task = cluster::scale(
+                cluster::scale(
                     &self.rt,
                     self.client.clone(),
                     pending.kind,
@@ -217,7 +220,6 @@ impl App {
                     pending.replicas,
                     tx,
                 );
-                self.log_tasks.push(task);
             }
             Action::Forward => {
                 // unreachable: `begin_action` opens the forward dialog instead
