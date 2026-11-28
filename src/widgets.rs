@@ -540,7 +540,6 @@ pub struct TableEvents {
     pub clicked: Option<String>,
     /// A context-menu action was chosen.
     pub action: Option<(Action, String)>,
-    pub hovered: Option<String>,
 }
 
 /// Allocate a full-width row that senses hover and clicks — the shape every
@@ -602,12 +601,20 @@ pub fn table(
             let widths = column_widths(kind.columns, width);
 
             for index in range {
-                let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, ROW_H), Sense::click());
+                let (rect, _) = ui.allocate_exact_size(Vec2::new(width, ROW_H), Sense::hover());
 
                 // the row the table is about to paint, and only now does its
                 // cells get extracted
                 let data = row(index);
                 let row = &data;
+                // The response is keyed by the object, not by the slot on
+                // screen: an open context menu stays with the pod it was opened
+                // on when the list scrolls or a watch update shifts the rows.
+                let resp = ui.interact(
+                    rect,
+                    egui::Id::new(("row", kind.id, &row.key)),
+                    Sense::click(),
+                );
                 let row_rect = rect;
                 let is_selected = selected == Some(row.key.as_str());
                 // Vue's `table tbody tr:nth-child(even)` striping: with the
@@ -615,9 +622,6 @@ pub fn table(
                 let stripe = (index % 2 == 1).then_some(theme::STRIPE);
                 if let Some(fill) = row_fill(is_selected, resp.hovered(), stripe) {
                     ui.painter().rect_filled(row_rect, 0.0, fill);
-                }
-                if resp.hovered() {
-                    events.hovered = Some(row.key.clone());
                 }
 
                 let mut x = row_rect.left();
@@ -705,6 +709,7 @@ fn paint_header(ui: &mut Ui, kind: &Kind, width: f32) {
             },
             11.0,
             col.numeric,
+            theme::FG_MUTED,
         );
         x += w;
     }
@@ -757,17 +762,28 @@ fn paint_cell(ui: &mut Ui, rect: Rect, cell: &Cell, numeric: bool, selected: boo
         return;
     }
 
-    let color = cell.color.unwrap_or(if selected {
+    let color = if selected {
         theme::FG
     } else {
         theme::FG_SECONDARY
-    });
-    paint_cell_text(ui, content, cell, 13.0, numeric);
-    let _ = color;
+    };
+    // A plain text cell gets its padding inside `paint_cell_text`, exactly as
+    // the header label above it does; passing the already-padded `content`
+    // padded it twice and put body text 8px off its column title.
+    let text_rect = if cell.dot.is_some() { content } else { rect };
+    paint_cell_text(ui, text_rect, cell, 13.0, numeric, color);
 }
 
 /// Paints cell text inside `rect`, left- or right-aligned, clipped to the cell.
-fn paint_cell_text(ui: &mut Ui, rect: Rect, cell: &Cell, size: f32, numeric: bool) {
+/// `default_color` applies when the cell carries no colour of its own.
+fn paint_cell_text(
+    ui: &mut Ui,
+    rect: Rect,
+    cell: &Cell,
+    size: f32,
+    numeric: bool,
+    default_color: Color32,
+) {
     if cell.text.is_empty() {
         return;
     }
@@ -777,7 +793,7 @@ fn paint_cell_text(ui: &mut Ui, rect: Rect, cell: &Cell, size: f32, numeric: boo
     } else {
         FontId::proportional(size)
     };
-    let color = cell.color.unwrap_or(theme::FG_SECONDARY);
+    let color = cell.color.unwrap_or(default_color);
     let galley = clip.layout_no_wrap(cell.text.clone(), font, color);
 
     // horizontal padding only applies to text columns; the dot already offsets
@@ -1137,9 +1153,6 @@ pub fn confirm_dialog(
             ui.add_space(16.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let fill = if danger { theme::BAD } else { theme::ACCENT };
-                let label = RichText::new(confirm_label)
-                    .color(theme::SURFACE)
-                    .size(13.0);
                 let galley = ui.painter().layout_no_wrap(
                     confirm_label.to_string(),
                     FontId::proportional(13.0),
@@ -1155,7 +1168,6 @@ pub fn confirm_dialog(
                 ui.painter().rect_filled(rect, 0.0, fill);
                 ui.painter()
                     .galley(rect.center() - galley.size() / 2.0, galley, theme::SURFACE);
-                let _ = label;
                 if resp.clicked() {
                     result = Confirm::Accept;
                 }
@@ -1261,10 +1273,16 @@ pub fn scale_dialog(ctx: &egui::Context, name: &str, current: i64, value: &mut i
                     theme::ACCENT
                 };
                 let enabled = *value != current;
+                // dark-on-tertiary was ~1.2:1, i.e. an invisible label
+                let text = if enabled {
+                    theme::SURFACE
+                } else {
+                    theme::FG_MUTED
+                };
                 let galley = ui.painter().layout_no_wrap(
                     label.to_string(),
                     FontId::proportional(13.0),
-                    theme::SURFACE,
+                    text,
                 );
                 let (rect, resp) =
                     ui.allocate_exact_size(Vec2::new(galley.size().x + 28.0, 30.0), Sense::click());
