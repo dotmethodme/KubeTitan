@@ -71,7 +71,17 @@ fn workload_query_matches_pods_by_quoted_regex() {
     let pods = vec!["blog-0".to_string(), "blog-1".to_string()];
     let [cpu, _, _] = workload_queries("blog", &pods);
     assert!(
-        cpu.contains(r#"pod=~"blog-0|blog-1""#),
+        cpu.contains("pod=~`blog-0|blog-1`"),
+        "unexpected query: {cpu}"
+    );
+}
+
+#[test]
+fn a_dotted_pod_name_reaches_promql_unmangled() {
+    // a double-quoted PromQL string rejects `\.` as an unknown escape
+    let [cpu, _, _] = workload_queries("blog", &["blog.api-0".to_string()]);
+    assert!(
+        cpu.contains(r"pod=~`blog\.api-0`"),
         "unexpected query: {cpu}"
     );
 }

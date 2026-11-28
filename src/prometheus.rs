@@ -1,11 +1,8 @@
-//! Prometheus discovery and pod usage timelines.
+//! Prometheus discovery and usage timelines for pods and workloads.
 //!
 //! Mirrors the Wails backend's `prometheus.go`: find the cluster's Prometheus
 //! service, then query it **through the Kubernetes service proxy**, so no
 //! extra ingress, port-forward or credentials are needed.
-//!
-//! Only pod timelines are implemented so far; the Vue app also charts
-//! workloads, which would need a label-selector query path.
 
 use eframe::egui;
 use kube::Client;
@@ -126,11 +123,16 @@ fn score(name: &str, namespace: &str, port: i64) -> i32 {
 
 /// Find a queryable Prometheus: candidates by name/port, then a cheap `up`
 /// probe so we never offer a chart that cannot load.
-pub async fn discover(client: &Client) -> Option<Target> {
+pub async fn discover(client: &Client) -> Result<Target, String> {
     let ar =
         ApiResource::from_gvk_with_plural(&GroupVersionKind::gvk("", "v1", "Service"), "services");
     let services: Api<DynamicObject> = Api::all_with(client.clone(), &ar);
-    let list = services.list(&ListParams::default()).await.ok()?;
+    // a refusal is not "no Prometheus": an account limited to its own
+    // namespaces should be told why the charts are missing
+    let list = services
+        .list(&ListParams::default())
+        .await
+        .map_err(|e| format!("could not look for Prometheus (listing services): {e}"))?;
 
     let mut candidates: Vec<Target> = Vec::new();
     for service in &list.items {
@@ -164,10 +166,10 @@ pub async fn discover(client: &Client) -> Option<Target> {
 
     for candidate in candidates {
         if probe(client, &candidate).await {
-            return Some(candidate);
+            return Ok(candidate);
         }
     }
-    None
+    Err("no Prometheus found in this cluster".to_string())
 }
 
 fn service_ports(service: &DynamicObject) -> Vec<i64> {
@@ -225,7 +227,10 @@ fn workload_queries(namespace: &str, pods: &[String]) -> [String; SERIES] {
         .collect::<Vec<_>>()
         .join("|");
     let selector =
-        format!("namespace=\"{namespace}\",pod=~\"{regex}\",container!=\"\",container!=\"POD\"");
+        // a backtick string takes no escapes, so `\.` reaches the regex engine
+        // as written; inside double quotes it is an invalid escape and the
+        // query fails to parse
+        format!("namespace=\"{namespace}\",pod=~`{regex}`,container!=\"\",container!=\"POD\"");
     [
         format!("sum(rate(container_cpu_usage_seconds_total{{{selector}}}[5m]))"),
         format!("sum(container_memory_working_set_bytes{{{selector}}})"),
@@ -361,9 +366,10 @@ pub enum Subject {
     },
 }
 
-/// Keeps a drawer's timeline fresh while it is open. Discovery runs once per
-/// cycle on purpose: a cluster that deploys Prometheus later starts working
-/// without restarting the app.
+/// Keeps a drawer's timeline fresh while it is open. The Prometheus found is
+/// kept and reused; discovery (which lists every Service in the cluster) runs
+/// again only while none has been found or after a query against it failed,
+/// so a cluster that deploys Prometheus later still starts working.
 pub fn start(
     rt: &tokio::runtime::Runtime,
     client: Client,
@@ -374,11 +380,16 @@ pub fn start(
     rt.spawn(async move {
         let mut ticker = tokio::time::interval(REFRESH);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut found: Option<Target> = None;
         loop {
             ticker.tick().await;
-            let result = match discover(&client).await {
-                None => Err("no Prometheus found in this cluster".to_string()),
-                Some(target) => {
+            let target = match found.take() {
+                Some(target) => Ok(target),
+                None => discover(&client).await,
+            };
+            let result = match target {
+                Err(e) => Err(e),
+                Ok(target) => {
                     let timeline = match &subject {
                         Subject::Pod { namespace, pod } => {
                             pod_timeline(&client, &target, namespace, pod).await
@@ -387,7 +398,11 @@ pub fn start(
                             workload_timeline(&client, &target, namespace, pods).await
                         }
                     };
-                    timeline.map_err(|e| format!("{}: {e}", target.address()))
+                    let timeline = timeline.map_err(|e| format!("{}: {e}", target.address()));
+                    if timeline.is_ok() {
+                        found = Some(target);
+                    }
+                    timeline
                 }
             };
             if tx.send(result).is_err() {
