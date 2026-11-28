@@ -258,6 +258,14 @@ impl App {
             }
             return;
         }
+        if matches!(event, cluster::Watch::Stalled) {
+            // the skeleton stops; the failure notice, wherever it is in the
+            // queue, stays the last word
+            if source == cluster::Source::Main {
+                self.loading = false;
+            }
+            return;
+        }
         self.stores_changed();
         let map = match source {
             cluster::Source::Main => &mut self.objects,
@@ -297,7 +305,7 @@ impl App {
                     }
                 }
             }
-            cluster::Watch::InitDone => {}
+            cluster::Watch::InitDone | cluster::Watch::Stalled => {}
         }
     }
 }

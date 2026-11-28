@@ -76,6 +76,11 @@ pub enum Watch {
     Delete(String),
     /// The initial list is complete: what we hold is now authoritative.
     InitDone,
+    /// The watcher hit an error and is retrying: stop the loading skeleton, but
+    /// unlike `InitDone` do not clear the notice. The failure travels on the
+    /// status channel, and its relay can deliver it before this one, so an
+    /// `InitDone` here used to wipe the very banner that said what went wrong.
+    Stalled,
 }
 
 /// `namespace/name` — the identity used everywhere in the UI.
@@ -146,7 +151,7 @@ pub fn start_watcher(
                     // that order, so the failure is the last word and the banner
                     // survives the view going quiet
                     if source == Source::Main {
-                        send(&tx, source, Watch::InitDone);
+                        send(&tx, source, Watch::Stalled);
                     }
                     let message = format!("{label} watcher: {e}");
                     if last_error.as_ref() != Some(&message) {
