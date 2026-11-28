@@ -265,6 +265,9 @@ pub struct App {
     pub terminal_open: bool,
     pub terminal_focus: Option<String>,
     pub terminal_keys: bool,
+    /// Last shell id handed out; ids never repeat, so a closed one cannot be
+    /// mistaken for a new one.
+    pub(crate) terminal_seq: u32,
     /// Width of the resource drawer, dragged by its left edge and remembered
     /// across runs (`Settings::drawer_width`).
     pub drawer_width: f32,
@@ -359,6 +362,7 @@ impl App {
             terminal_open: false,
             terminal_focus: None,
             terminal_keys: false,
+            terminal_seq: 0,
             drawer_width: settings::load()
                 .drawer_width
                 .unwrap_or(crate::drawer::DEFAULT_W),

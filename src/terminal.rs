@@ -99,10 +99,12 @@ pub fn open(app: &mut App, namespace: &str, pod: &str, container: &str) {
         .find(|session| session.pod == pod && session.container == container)
     {
         app.terminal_focus = Some(session.id.clone());
+        app.terminal_keys = true;
         return;
     }
 
-    let id = format!("term{}", app.terminals.len() + 1);
+    app.terminal_seq += 1;
+    let id = format!("term{}", app.terminal_seq);
     let (input, input_rx) = mpsc::unbounded_channel();
     let (size, size_rx) = mpsc::unbounded_channel();
     app.terminals.push(Session {
@@ -119,6 +121,8 @@ pub fn open(app: &mut App, namespace: &str, pod: &str, container: &str) {
         sent: (80, 24),
     });
     app.terminal_focus = Some(id.clone());
+    // a shell opened on purpose is the one being typed into
+    app.terminal_keys = true;
     spawn(app, id, namespace, pod, container, input_rx, size_rx);
 }
 
@@ -131,6 +135,8 @@ pub fn close(app: &mut App, id: &str) {
     app.terminals.remove(index);
     if app.terminal_focus.as_deref() == Some(id) {
         app.terminal_focus = app.terminals.last().map(|session| session.id.clone());
+        // the keyboard goes back to the app, not silently to the next shell
+        app.terminal_keys = false;
     }
     if app.terminals.is_empty() {
         app.terminal_open = false;
@@ -300,7 +306,7 @@ fn panel(app: &mut App, ui: &mut Ui) {
         return;
     };
     let ctx = app.egui_ctx.clone();
-    screen(session, &ctx, ui);
+    screen(session, &ctx, ui, app.terminal_keys);
     // A click inside the grid takes the keyboard; a click anywhere else gives it
     // back, so the app's shortcuts return without having to close the dock.
     if ctx.input(|input| input.pointer.any_click()) {
@@ -315,7 +321,7 @@ fn panel(app: &mut App, ui: &mut Ui) {
 
 /// The grid: one run of text per colour change, so a plain line is one draw and
 /// a coloured one is a handful, rather than a draw per cell.
-fn screen(session: &mut Session, ctx: &egui::Context, ui: &mut Ui) {
+fn screen(session: &mut Session, ctx: &egui::Context, ui: &mut Ui, keys: bool) {
     let font = FontId::monospace(FONT_SIZE);
     let (cell_w, line_h) = ui
         .ctx()
@@ -450,7 +456,14 @@ fn screen(session: &mut Session, ctx: &egui::Context, ui: &mut Ui) {
         return;
     }
     let ctrl = ctx.input(|input| input.modifiers.ctrl);
-    for event in ctx.input(|input| input.events.clone()) {
+    // Only a shell that has the keyboard reads it: otherwise typing in the
+    // search box or the YAML editor would also run in the shell.
+    let events = if keys {
+        ctx.input(|input| input.events.clone())
+    } else {
+        Vec::new()
+    };
+    for event in events {
         match &event {
             // with Ctrl held, a letter is a control code, not text
             egui::Event::Text(text) if !ctrl => session.write(text.as_bytes().to_vec()),
