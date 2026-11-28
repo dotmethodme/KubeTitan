@@ -109,9 +109,12 @@ if [ -n "$PREFIX" ]; then
 elif [ -w /usr/local/bin ]; then
   install -m 0755 "$tmp/kubetitan" /usr/local/bin/kubetitan
   bin=/usr/local/bin
-elif command -v sudo >/dev/null 2>&1; then
-  say "installing to /usr/local/bin (needs sudo)"
-  sudo install -m 0755 "$tmp/kubetitan" /usr/local/bin/kubetitan
+elif command -v sudo >/dev/null 2>&1 &&
+  say "installing to /usr/local/bin (needs sudo)" &&
+  # a fresh Apple-silicon Mac has no /usr/local/bin at all; a refused or
+  # cancelled sudo falls through to the per-user directory below
+  sudo install -d -m 0755 /usr/local/bin &&
+  sudo install -m 0755 "$tmp/kubetitan" /usr/local/bin/kubetitan; then
   bin=/usr/local/bin
 else
   bin="$HOME/.local/bin"

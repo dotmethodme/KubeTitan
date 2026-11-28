@@ -36,8 +36,11 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+# Read-only by default: `check` builds and tests pull-request code (build
+# scripts, tests), and must not hold a token that can push or rewrite releases.
+# Only `publish` gets write access.
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -188,9 +191,14 @@ jobs:
     if: needs.version.outputs.version != ''
     timeout-minutes: 10
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # the bump is rebased onto the latest main, which needs real history
+          fetch-depth: 0
 
       - name: Collect the archives
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -234,7 +242,11 @@ jobs:
           git add Cargo.toml Cargo.lock
           # [skip ci] keeps this push from starting the workflow again
           git commit -m "chore(release): v$VERSION [skip ci]" || echo "nothing to commit"
-          git push
+          # A PR merged while this run was building moves main, and a plain push
+          # is then rejected and the release never happens. Replay the bump on
+          # top of main instead; it touches only the version lines.
+          git pull --rebase origin main
+          git push origin HEAD:main
 
       - name: Publish
         env:
@@ -246,9 +258,12 @@ jobs:
             echo "release $tag already exists, uploading/replacing assets"
             gh release upload "$tag" dist/*.tar.gz dist/SHA256SUMS --clobber
           else
+            # Tag the commit that was built: after the rebase above, HEAD may
+            # also hold PRs merged during the build, which are not in these
+            # archives and belong to the next release.
             gh release create "$tag" dist/*.tar.gz dist/SHA256SUMS \
               --title "KubeTitan $tag" \
               --notes-file notes.md \
-              --target "$(git rev-parse HEAD)"
+              --target "${{ github.sha }}"
           fi
           echo "released $tag"

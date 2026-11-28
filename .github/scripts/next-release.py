@@ -49,23 +49,28 @@ def last_tag() -> str | None:
     return tags[0] if tags else None
 
 
-def commits(since: str | None) -> list[tuple[str, str]]:
-    """(subject, short sha) since the tag, oldest first, merge commits dropped."""
-    rng = f"{since}..HEAD" if since else "HEAD"
-    out = git("log", rng, "--no-merges", "--format=%s%x00%h")
+BREAKING_FOOTER = re.compile(r"^BREAKING[ -]CHANGE:", re.MULTILINE)
+
+
+def commits(rng: str) -> list[tuple[str, str, bool]]:
+    """(subject, short sha, breaking footer) in `rng`, oldest first, merge
+    commits dropped. The body is read too: a `BREAKING CHANGE:` footer is as
+    breaking as a `!` in the subject."""
+    out = git("log", rng, "--no-merges", "--format=%s%x00%h%x00%b%x1e")
     rows = []
-    for line in reversed(out.splitlines()):
-        if not line.strip():
+    for record in reversed(out.split("\x1e")):
+        if not record.strip():
             continue
-        subject, _, sha = line.partition("\x00")
-        rows.append((subject.strip(), sha.strip()))
+        subject, _, rest = record.strip("\n").partition("\x00")
+        sha, _, body = rest.partition("\x00")
+        rows.append((subject.strip(), sha.strip(), bool(BREAKING_FOOTER.search(body))))
     return rows
 
 
 def parse(subject: str) -> tuple[str | None, bool, str]:
     m = CONVENTIONAL.match(subject)
     if not m:
-        # no type: treat it as an unreleased fix rather than dropping it
+        # no type: listed under "Other changes", and releases nothing on its own
         return None, False, subject
     return m.group("type"), bool(m.group("breaking")), m.group("subject")
 
@@ -87,11 +92,12 @@ def bump(current: str, kinds: set[str], breaking: bool) -> str:
     return f"{major}.{minor}.{patch}"
 
 
-def notes(rows: list[tuple[str, str]]) -> str:
+def notes(rows: list[tuple[str, str, bool]]) -> str:
     groups: dict[str, list[str]] = {}
     breaking: list[str] = []
-    for subject, sha in rows:
+    for subject, sha, footer in rows:
         kind, is_breaking, text = parse(subject)
+        is_breaking = is_breaking or footer
         heading = TYPES.get(kind or "", "Other changes")
         line = f"- {text} ({sha})"
         groups.setdefault(heading, []).append(line)
@@ -116,27 +122,41 @@ def notes(rows: list[tuple[str, str]]) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--current", required=True, help="version in Cargo.toml")
+    ap.add_argument("--current", required=True, help="version in Cargo.toml (first release only)")
     ap.add_argument("--notes", required=True, help="where to write the notes markdown")
-    ap.add_argument("--dry-run-range", help="use this git range instead of the last tag")
+    ap.add_argument(
+        "--dry-run-range",
+        help="a git range (a..b) or a ref to use instead of the last tag; bumps --current",
+    )
     args = ap.parse_args()
 
-    since = args.dry_run_range or last_tag()
-    rows = commits(since)
+    if args.dry_run_range:
+        since = args.dry_run_range
+        rng = since if ".." in since else f"{since}..HEAD"
+        base = args.current
+    else:
+        since = last_tag()
+        rng = f"{since}..HEAD" if since else "HEAD"
+        # The last tag is the released version, whatever this checkout's
+        # Cargo.toml says: a run on a commit that predates the previous
+        # release's bump commit would otherwise compute that same version again.
+        base = since[1:] if since else args.current
+
+    rows = commits(rng)
     kinds: set[str] = set()
     breaking = False
-    for subject, _ in rows:
+    for subject, _sha, footer in rows:
         kind, is_breaking, _text = parse(subject)
         if kind:
             kinds.add(kind)
-        breaking = breaking or is_breaking
+        breaking = breaking or is_breaking or footer
 
     if since is None:
         version, kind_of_bump = args.current, "initial"
     elif not (kinds & RELEASING) and not breaking:
         version, kind_of_bump = "", "none"
     else:
-        version, kind_of_bump = bump(args.current, kinds, breaking), "release"
+        version, kind_of_bump = bump(base, kinds, breaking), "release"
 
     text = notes(rows) if version else ""
     with open(args.notes, "w") as fh:
