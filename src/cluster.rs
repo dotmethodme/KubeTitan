@@ -369,6 +369,15 @@ pub fn pod_all_containers(pod: &kube::core::DynamicObject) -> Vec<String> {
     names
 }
 
+/// What a log follow sends: a line of the container's output, or the
+/// follower's own word about the stream. Kept apart by type, not by a prefix on
+/// the text, so a container that prints `LOG_ERR: …` is just output and cannot
+/// raise an app banner.
+pub enum LogEvent {
+    Line(String),
+    Notice(String),
+}
+
 /// One pod's log follow: which pod, which container, and how to tag its lines.
 pub struct LogRequest {
     pub namespace: String,
@@ -390,7 +399,7 @@ pub fn follow_pod_logs(
     rt: &tokio::runtime::Runtime,
     client: Client,
     request: LogRequest,
-    tx: Sender<String>,
+    tx: Sender<LogEvent>,
     egui_ctx: egui::Context,
 ) -> JoinHandle<()> {
     let LogRequest {
@@ -434,14 +443,14 @@ pub fn follow_pod_logs(
                                 // drops in a row, not per session, or a long follow behind an
                                 // idle-timeout proxy gives up for good after its sixth
                                 drops = 0;
-                                let _ = tx.send(decorate(line));
+                                let _ = tx.send(LogEvent::Line(decorate(line)));
                             }
                             Some(Err(e)) => {
                                 debug_log(&format!("log stream dropped: {e}"));
                                 break;
                             }
                             None => {
-                                let _ = tx.send(notice::status("stream closed"));
+                                let _ = tx.send(LogEvent::Notice(notice::status("stream closed")));
                                 return;
                             }
                         }
@@ -449,13 +458,15 @@ pub fn follow_pod_logs(
 
                     drops += 1;
                     if drops > LOG_RECONNECTS {
-                        let _ = tx.send(notice::err(format!(
+                        let _ = tx.send(LogEvent::Notice(notice::err(format!(
                             "log stream dropped {drops} times, giving up"
-                        )));
+                        ))));
                         return;
                     }
                     if lines_seen {
-                        let _ = tx.send(notice::status("log stream interrupted, reconnecting…"));
+                        let _ = tx.send(LogEvent::Notice(notice::status(
+                            "log stream interrupted, reconnecting…",
+                        )));
                         // reconnecting prints only what is written from now on
                         lp.tail_lines = Some(0);
                     }
@@ -464,11 +475,13 @@ pub fn follow_pod_logs(
                 Err(e) => {
                     let msg = e.to_string();
                     if msg.contains("waiting to start") {
-                        let _ = tx.send(notice::status("container waiting to start…"));
+                        let _ = tx.send(LogEvent::Notice(notice::status(
+                            "container waiting to start…",
+                        )));
                         tokio::time::sleep(Duration::from_secs(2)).await;
                         continue;
                     }
-                    let _ = tx.send(notice::err(format!("open stream: {msg}")));
+                    let _ = tx.send(LogEvent::Notice(notice::err(format!("open stream: {msg}"))));
                     return;
                 }
             }

@@ -5,6 +5,7 @@ use super::*;
 
 impl App {
     pub(crate) fn stop_logs(&mut self) {
+        self.log_generation += 1;
         for task in self.log_tasks.drain(..) {
             task.abort();
         }
@@ -30,7 +31,7 @@ impl App {
         let namespace = sel.namespace.clone();
         let name = sel.name.clone();
         let object = sel.object.clone();
-        let tx = forward_lines(self.tx.clone());
+        let tx = forward_lines(self.tx.clone(), self.log_generation);
         let ctx = self.egui_ctx.clone();
 
         match kind.logs {

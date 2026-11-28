@@ -49,7 +49,8 @@ pub enum TerminalEvent {
 
 pub enum Msg {
     Namespaces(Vec<String>),
-    LogLine(String),
+    /// a log line, with the generation of the streams it came from
+    LogLine(u64, String),
     /// A confirmation or failure from `cluster.rs`, tagged so it can be routed
     /// (see `notice.rs`).
     Status(String),
@@ -58,7 +59,7 @@ pub enum Msg {
     /// server-side apply outcome: kubectl's sentence, or the failure
     YamlApplied(String, Result<String, String>),
     /// informer events: the UI thread owns the object maps
-    Watch(cluster::Source, cluster::Watch),
+    Watch(u64, cluster::Source, cluster::Watch),
     /// dashboard event feed snapshot
     Events(Vec<cluster::EventRow>),
     /// dashboard applications grid: deployments and statefulsets
@@ -204,6 +205,11 @@ pub struct App {
     pub drawer_tab: DrawerTab,
     pub logs: Vec<String>,
     log_tasks: Vec<tokio::task::JoinHandle<()>>,
+    /// Bumped whenever the log streams stop; see `watch::forward_lines`.
+    log_generation: u64,
+    /// Per `cluster::Source`, bumped on each watcher restart; see
+    /// `watch::forward_watch`.
+    watch_generation: [u64; 3],
     /// Whether the log pane follows the tail, and whether it wraps long lines.
     /// Wrapping on is the Vue's default (`useLogs`), and it is the one that
     /// shows the whole line in a narrow drawer; off, the pane scrolls sideways.
@@ -332,6 +338,8 @@ impl App {
             drawer_tab: DrawerTab::General,
             logs: Vec::new(),
             log_tasks: Vec::new(),
+            log_generation: 0,
+            watch_generation: [0; 3],
             log_container: None,
             log_follow: true,
             log_wrap: true,
@@ -422,7 +430,8 @@ impl eframe::App for App {
                     }
                     self.namespaces = names;
                 }
-                Msg::LogLine(line) => {
+                Msg::LogLine(generation, _) if generation != self.log_generation => {}
+                Msg::LogLine(_, line) => {
                     self.logs.push(line);
                     cluster::cap_logs(&mut self.logs);
                 }
@@ -435,7 +444,9 @@ impl eframe::App for App {
                 }
                 Msg::Yaml(tag, res) => self.on_yaml(tag, res),
                 Msg::YamlApplied(tag, res) => self.on_yaml_applied(tag, res),
-                Msg::Watch(source, event) => self.apply_watch(source, event),
+                Msg::Watch(generation, source, _)
+                    if generation != self.watch_generation[source as usize] => {}
+                Msg::Watch(_, source, event) => self.apply_watch(source, event),
                 Msg::Events(rows) => self.events = rows,
                 Msg::Apps(rows) => self.apps = rows,
                 Msg::ObjectEvents(rows) => self.object_events = rows,
