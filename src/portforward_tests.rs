@@ -12,6 +12,7 @@ use super::*;
 fn forward(target: Target, remote_port: u16) -> Forward {
     Forward {
         id: "pf1".to_string(),
+        context: "prod".to_string(),
         namespace: "argocd".to_string(),
         target,
         name: "argocd-server".to_string(),
@@ -48,6 +49,7 @@ fn a_pod_forward_resolves_to_the_same_port() {
 fn a_saved_forward_comes_back_asking_for_the_same_port() {
     let saved = Saved {
         id: "pf4".to_string(),
+        context: "prod".to_string(),
         namespace: "argocd".to_string(),
         target: Target::Service,
         name: "argocd-server".to_string(),
@@ -59,4 +61,17 @@ fn a_saved_forward_comes_back_asking_for_the_same_port() {
     // nothing has resolved yet, so the port to open is the one asked for
     assert_eq!(back.target_port, 80);
     assert_eq!(back.status, Status::Stopped);
+}
+
+#[test]
+fn a_forward_saved_before_contexts_still_loads() {
+    let saved: Vec<Saved> = serde_json::from_str(
+        r#"[{"id":"pf2","namespace":"db","target":"service","name":"pg","local_port":5432,"remote_port":5432}]"#,
+    )
+    .unwrap();
+    assert_eq!(saved[0].context, "");
+    // and it keeps its context once it has one
+    let mut forward = saved[0].clone().into_forward();
+    forward.context = "prod".to_string();
+    assert_eq!(forward.saved().context, "prod");
 }
