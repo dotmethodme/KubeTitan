@@ -866,6 +866,57 @@ fn labels_of(obj: &DynamicObject) -> std::collections::BTreeMap<String, String> 
 // per-kind cell extractors
 // ---------------------------------------------------------------------------
 
+/// The pod's STATUS word, in the order `kubectl get pods` picks it: a pod being
+/// deleted is Terminating; an init container that is failing or still running
+/// says so (`Init:CrashLoopBackOff`, `Init:0/2`); then the first container
+/// that is waiting or terminated with a reason (CrashLoopBackOff, OOMKilled,
+/// Error); and only then the bare phase.
+pub(crate) fn pod_status(obj: &DynamicObject) -> String {
+    if obj.metadata.deletion_timestamp.is_some() {
+        return "Terminating".into();
+    }
+    let reason = |c: &Value, state: &str| {
+        c.get("state")?
+            .get(state)?
+            .get("reason")?
+            .as_str()
+            .map(str::to_owned)
+    };
+
+    if let Some(init) = at(obj, "status.initContainerStatuses").and_then(Value::as_array) {
+        for (done, c) in init.iter().enumerate() {
+            let state = c.get("state");
+            let exit = state
+                .and_then(|s| s.get("terminated"))
+                .and_then(|t| t.get("exitCode"))
+                .and_then(Value::as_i64);
+            match exit {
+                Some(0) => continue,
+                Some(_) => {
+                    return format!("Init:{}", reason(c, "terminated").unwrap_or("Error".into()));
+                }
+                None => {}
+            }
+            if let Some(waiting) = reason(c, "waiting").filter(|r| r != "PodInitializing") {
+                return format!("Init:{waiting}");
+            }
+            return format!("Init:{done}/{}", init.len());
+        }
+    }
+
+    let containers = at(obj, "status.containerStatuses").and_then(Value::as_array);
+    let container_reason = containers.and_then(|list| {
+        list.iter()
+            .find_map(|c| reason(c, "waiting").or_else(|| reason(c, "terminated")))
+    });
+    // a pod that ran to completion reports "Completed" on its containers;
+    // Succeeded says the same and reads better next to Failed
+    match container_reason {
+        Some(r) if r != "Completed" => r,
+        _ => str_at(obj, "status.phase").unwrap_or_else(|| "Unknown".into()),
+    }
+}
+
 fn cells_pods(obj: &DynamicObject, ctx: &RowCtx) -> Vec<Cell> {
     let cs = at(obj, "status.containerStatuses").and_then(Value::as_array);
     let (ready, total, restarts) = match cs {
@@ -881,17 +932,7 @@ fn cells_pods(obj: &DynamicObject, ctx: &RowCtx) -> Vec<Cell> {
         None => (0, 0, 0),
     };
 
-    // Waiting/terminated reasons (CrashLoopBackOff, ImagePullBackOff, …) are far
-    // more useful than the bare phase, so they win when present. Read off the
-    // same list the counts came from.
-    let waiting = cs.and_then(|list| {
-        list.iter().find_map(|c| {
-            let reason = c.get("state")?.get("waiting")?.get("reason")?.as_str()?;
-            Some(reason.to_owned())
-        })
-    });
-    let phase = str_at(obj, "status.phase").unwrap_or_else(|| "Unknown".into());
-    let status = waiting.unwrap_or(phase);
+    let status = pod_status(obj);
     let color = theme::phase_color(&status);
 
     let (cpu, mem) = ctx.metrics.pod(&namespace(obj), &name(obj));
@@ -951,10 +992,25 @@ fn cells_jobs(obj: &DynamicObject, _ctx: &RowCtx) -> Vec<Cell> {
     let completions = int(obj, "spec.completions").max(1);
     // the dot is the whole status column here: the words went with the layout
     // that had a text column for them
-    let dot = if failed > 0 {
+    // The Job's own Complete/Failed condition is the verdict. Without one, a job
+    // that failed once and then succeeded within its backoffLimit is done, not
+    // red forever.
+    let condition = |kind: &str| {
+        at(obj, "status.conditions")
+            .and_then(Value::as_array)
+            .is_some_and(|list| {
+                list.iter().any(|c| {
+                    c.get("type").and_then(Value::as_str) == Some(kind)
+                        && c.get("status").and_then(Value::as_str) == Some("True")
+                })
+            })
+    };
+    let dot = if condition("Failed") {
         theme::BAD
-    } else if succeeded >= completions {
+    } else if condition("Complete") || succeeded >= completions {
         theme::OK
+    } else if failed > 0 {
+        theme::BAD
     } else {
         theme::WARN
     };

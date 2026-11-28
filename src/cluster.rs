@@ -20,7 +20,10 @@ use kube::{
     api::{Api, DeleteParams, ListParams, LogParams, Patch, PatchParams},
     config::KubeConfigOptions,
     core::{ApiResource, DynamicObject, GroupVersionKind},
-    runtime::watcher::{Config as WatcherConfig, Event, watcher},
+    runtime::{
+        WatchStreamExt,
+        watcher::{Config as WatcherConfig, Event, watcher},
+    },
 };
 use serde_json::json;
 use std::collections::HashMap;
@@ -117,7 +120,12 @@ pub fn start_watcher(
     let api = api_for(client, kind, &ns);
     let label = kind.label.to_string();
     rt.spawn(async move {
-        let mut stream = Box::pin(watcher(api, WatcherConfig::default()));
+        // Without a backoff the watcher re-lists immediately after an error, so a
+        // 403 or an unreachable apiserver became a hot loop of requests, repaints
+        // and banners.
+        let mut stream = Box::pin(watcher(api, WatcherConfig::default()).default_backoff());
+        // the same failure repeating is one banner, not one per retry
+        let mut last_error: Option<String> = None;
         while let Some(event) = stream.next().await {
             egui_ctx.request_repaint();
             match event {
@@ -126,7 +134,10 @@ pub fn start_watcher(
                     send(&tx, source, Watch::Apply(Box::new(obj)))
                 }
                 Ok(Event::Delete(obj)) => send(&tx, source, Watch::Delete(obj_key(&obj))),
-                Ok(Event::InitDone) => send(&tx, source, Watch::InitDone),
+                Ok(Event::InitDone) => {
+                    last_error = None;
+                    send(&tx, source, Watch::InitDone)
+                }
                 Err(e) => {
                     // the watcher retries internally; stop the skeleton so the
                     // view does not spin forever, then say why we stalled — in
@@ -135,7 +146,11 @@ pub fn start_watcher(
                     if source == Source::Main {
                         send(&tx, source, Watch::InitDone);
                     }
-                    let _ = status.send(notice::fail(format!("{label} watcher: {e}")));
+                    let message = format!("{label} watcher: {e}");
+                    if last_error.as_ref() != Some(&message) {
+                        let _ = status.send(notice::fail(message.clone()));
+                        last_error = Some(message);
+                    }
                 }
             }
         }
@@ -251,14 +266,17 @@ fn parse_cpu_milli(q: &str) -> u64 {
     } else if let Some(u) = q.strip_suffix('u') {
         u.parse::<u64>().unwrap_or(0) / 1_000
     } else {
-        q.parse::<f64>().unwrap_or(0.0) as u64 * 1000
+        // whole or fractional cores: "0.5" is 500m, so scale before truncating
+        (q.parse::<f64>().unwrap_or(0.0) * 1000.0) as u64
     }
 }
 
 /// `30Mi`, `1234567`, `2Gi` → bytes.
 fn parse_mem_bytes(q: &str) -> u64 {
     const KIB: f64 = 1024.0;
-    let (num, mult) = if let Some(v) = q.strip_suffix("Ki") {
+    let (num, mult) = if let Some(v) = q.strip_suffix("Ti") {
+        (v, KIB * KIB * KIB * KIB)
+    } else if let Some(v) = q.strip_suffix("Ki") {
         (v, KIB)
     } else if let Some(v) = q.strip_suffix("Mi") {
         (v, KIB * KIB)
@@ -268,6 +286,8 @@ fn parse_mem_bytes(q: &str) -> u64 {
         (v, 1000.0)
     } else if let Some(v) = q.strip_suffix('M') {
         (v, 1e6)
+    } else if let Some(v) = q.strip_suffix('T') {
+        (v, 1e12)
     } else if let Some(v) = q.strip_suffix('G') {
         (v, 1e9)
     } else {
@@ -410,6 +430,10 @@ pub fn follow_pod_logs(
                             Some(Ok(line)) => {
                                 egui_ctx.request_repaint();
                                 lines_seen = true;
+                                // a stream that delivers again has recovered: the limit is on
+                                // drops in a row, not per session, or a long follow behind an
+                                // idle-timeout proxy gives up for good after its sixth
+                                drops = 0;
                                 let _ = tx.send(decorate(line));
                             }
                             Some(Err(e)) => {
@@ -992,15 +1016,19 @@ pub fn start_apps_poller(
                 }
             }
             if let Some(msg) = failure {
-                // a half-listed grid would make cards appear and vanish; wait
-                // for a clean pass instead
-                if msg != last_error {
+                // A one-off failure would make cards appear and vanish, so the
+                // first one waits for a clean pass. The same failure twice is
+                // not transient (RBAC that allows deployments but not
+                // statefulsets): show what could be listed rather than nothing.
+                let repeated = msg == last_error;
+                if !repeated {
                     debug_log(&format!("apps list failed: {msg}"));
                     last_error = msg;
+                    continue;
                 }
-                continue;
+            } else {
+                last_error.clear();
             }
-            last_error.clear();
             rows.sort_by(|a, b| a.name.cmp(&b.name));
             let _ = tx.send(rows);
             egui_ctx.request_repaint();
@@ -1090,6 +1118,7 @@ pub fn start_object_events_poller(
     rt: &tokio::runtime::Runtime,
     client: Client,
     ns: String,
+    kind: &'static str,
     name: String,
     tx: Sender<Vec<EventRow>>,
     egui_ctx: egui::Context,
@@ -1101,7 +1130,11 @@ pub fn start_object_events_poller(
         } else {
             Api::namespaced_with(client, &ns, &ar)
         };
-        let params = ListParams::default().fields(&format!("involvedObject.name={name}"));
+        // name alone mixes a Deployment, its Service and its HPA when they share
+        // one, which they usually do
+        let params = ListParams::default().fields(&format!(
+            "involvedObject.kind={kind},involvedObject.name={name}"
+        ));
         let mut ticker = tokio::time::interval(OBJECT_EVENTS_POLL_INTERVAL);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut last_error = String::new();

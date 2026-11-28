@@ -97,3 +97,85 @@ fn a_job_reports_its_state_in_the_dot() {
     assert_eq!(cells(cells_jobs, job(0, 2))[0].dot, Some(theme::BAD));
     assert_eq!(cells(cells_jobs, job(0, 0))[0].dot, Some(theme::WARN));
 }
+
+#[test]
+fn a_job_that_retried_and_succeeded_is_done() {
+    let job = object(serde_json::json!({
+        "apiVersion": "batch/v1",
+        "kind": "Job",
+        "metadata": { "name": "backup", "namespace": "default" },
+        "spec": { "completions": 1 },
+        "status": {
+            "succeeded": 1,
+            "failed": 1,
+            "conditions": [{ "type": "Complete", "status": "True" }]
+        }
+    }));
+    let metrics = MetricsIndex::default();
+    let ctx = RowCtx { metrics: &metrics };
+    assert_eq!(cells_jobs(&job, &ctx)[0].dot, Some(theme::OK));
+}
+
+fn pod(extra: serde_json::Value) -> DynamicObject {
+    let mut json = serde_json::json!({
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": { "name": "web-0", "namespace": "default" },
+        "status": { "phase": "Running" }
+    });
+    for (key, value) in extra.as_object().unwrap() {
+        json[key.as_str()]
+            .as_object_mut()
+            .unwrap()
+            .extend(value.as_object().unwrap().clone());
+    }
+    object(json)
+}
+
+#[test]
+fn a_pod_status_reads_like_kubectl() {
+    assert_eq!(pod_status(&pod(serde_json::json!({}))), "Running");
+    assert_eq!(
+        pod_status(&pod(serde_json::json!({
+            "metadata": { "deletionTimestamp": "2026-11-28T10:00:00Z" }
+        }))),
+        "Terminating"
+    );
+    assert_eq!(
+        pod_status(&pod(serde_json::json!({ "status": {
+            "phase": "Running",
+            "containerStatuses": [{ "name": "app", "state": {
+                "terminated": { "reason": "OOMKilled", "exitCode": 137 }
+            }}]
+        }}))),
+        "OOMKilled"
+    );
+    assert_eq!(
+        pod_status(&pod(serde_json::json!({ "status": {
+            "phase": "Pending",
+            "initContainerStatuses": [
+                { "name": "migrate", "state": { "terminated": { "exitCode": 0 } } },
+                { "name": "seed", "state": { "waiting": { "reason": "CrashLoopBackOff" } } }
+            ]
+        }}))),
+        "Init:CrashLoopBackOff"
+    );
+    assert_eq!(
+        pod_status(&pod(serde_json::json!({ "status": {
+            "phase": "Pending",
+            "initContainerStatuses": [
+                { "name": "migrate", "state": { "running": {} } }
+            ]
+        }}))),
+        "Init:0/1"
+    );
+    assert_eq!(
+        pod_status(&pod(serde_json::json!({ "status": {
+            "phase": "Succeeded",
+            "containerStatuses": [{ "name": "app", "state": {
+                "terminated": { "reason": "Completed", "exitCode": 0 }
+            }}]
+        }}))),
+        "Succeeded"
+    );
+}

@@ -268,3 +268,15 @@ fn an_apply_cannot_rename_or_move_the_object() {
     let mut nameless = drafted(json!({ "namespace": "prod" }));
     assert!(check_apply_target(&mut nameless, "prod", "blog").is_err());
 }
+
+#[test]
+fn quantities_parse_with_their_fractions() {
+    assert_eq!(parse_cpu_milli("0.5"), 500);
+    assert_eq!(parse_cpu_milli("1.5"), 1500);
+    assert_eq!(parse_cpu_milli("2"), 2000);
+    assert_eq!(parse_cpu_milli("250m"), 250);
+    assert_eq!(parse_cpu_milli("250000000n"), 250);
+    assert_eq!(parse_mem_bytes("2Gi"), 2 * 1024 * 1024 * 1024);
+    assert_eq!(parse_mem_bytes("1Ti"), 1024_u64.pow(4));
+    assert_eq!(parse_mem_bytes("3T"), 3_000_000_000_000);
+}

@@ -37,7 +37,10 @@ where
     })
 }
 
-/// Write a JSON state file, creating the directory on first use.
+/// Write a JSON state file, creating the directory on first use. The text goes
+/// to a sibling file that is then renamed over the old one, so a crash mid-write
+/// leaves the previous state rather than a truncated file `load_json` would
+/// read as "nothing saved" (and favourites would silently be gone).
 pub fn save_json<T>(file: &str, value: &T) -> Result<(), String>
 where
     T: serde::Serialize + ?Sized,
@@ -47,5 +50,7 @@ where
         std::fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
     }
     let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
-    std::fs::write(&path, text).map_err(|e| format!("write {}: {e}", path.display()))
+    let partial = path.with_extension("json.partial");
+    std::fs::write(&partial, text).map_err(|e| format!("write {}: {e}", partial.display()))?;
+    std::fs::rename(&partial, &path).map_err(|e| format!("replace {}: {e}", path.display()))
 }

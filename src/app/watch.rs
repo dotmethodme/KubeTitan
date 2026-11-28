@@ -119,6 +119,7 @@ impl App {
             &self.rt,
             self.client.clone(),
             selection.namespace.clone(),
+            selection.kind.kind,
             selection.name.clone(),
             forward_object_events(self.tx.clone()),
             self.egui_ctx.clone(),
