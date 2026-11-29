@@ -30,6 +30,8 @@ impl App {
         self.close_drawer();
         if let View::Resource(id) = self.view {
             self.restart_informer(id);
+        } else {
+            self.stop_informer();
         }
         self.restart_events();
         self.restart_apps();
@@ -92,6 +94,8 @@ impl App {
         }
         if let View::Resource(id) = self.view {
             self.restart_informer(id);
+        } else {
+            self.stop_informer();
         }
         self.restart_metrics();
         self.restart_events();
@@ -222,6 +226,9 @@ impl App {
         match tab {
             DrawerTab::Yaml => self.fetch_yaml(),
             DrawerTab::Logs if self.logs.is_empty() => {
+                // select() may already follow this object and it just has not
+                // printed yet: stop it first, or every line arrives twice
+                self.stop_logs();
                 self.start_logs();
             }
             _ => {}

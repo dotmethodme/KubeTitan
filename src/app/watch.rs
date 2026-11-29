@@ -16,6 +16,20 @@ impl App {
         *slot
     }
 
+    /// Off a resource list, a cluster or namespace change has nothing to restart
+    /// the list watcher with, so it stops. Left running it would refill the store
+    /// from the old cluster, and its events would pass the generation check.
+    pub(super) fn stop_informer(&mut self) {
+        if let Some(task) = self.watch_task.take() {
+            task.abort();
+        }
+        self.next_watch_generation(cluster::Source::Main);
+        self.objects.clear();
+        self.store_kind = None;
+        self.loading = false;
+        self.stores_changed();
+    }
+
     pub(super) fn restart_informer(&mut self, kind_id: &'static str) {
         if let Some(task) = self.watch_task.take() {
             task.abort();
@@ -48,6 +62,8 @@ impl App {
             if let Some(task) = self.metrics_task.take() {
                 task.abort();
             }
+            // events already queued from the aborted task must not refill it
+            self.next_watch_generation(cluster::Source::Metrics);
             self.metrics.clear();
             self.stores_changed();
         }
