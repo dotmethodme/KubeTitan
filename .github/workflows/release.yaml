@@ -197,7 +197,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # the bump is rebased onto the latest main, which needs real history
+          # the bump is committed on the latest main, fetched with its history
           fetch-depth: 0
 
       - name: Collect the archives
@@ -233,20 +233,29 @@ jobs:
         run: |
           git config user.name "KubeTitan Release"
           git config user.email "release@kubetitan.com"
-          sed -i "s/^version = \".*\"/version = \"$VERSION\"/" Cargo.toml
-          # Cargo.lock records the workspace package's own version, so bumping
-          # Cargo.toml alone leaves the lock stale and every later `--locked`
-          # check dies with "cannot update the lock file". `--workspace` touches
-          # only the members, so no dependency version moves.
-          cargo update --workspace
-          git add Cargo.toml Cargo.lock
-          # [skip ci] keeps this push from starting the workflow again
-          git commit -m "chore(release): v$VERSION [skip ci]" || echo "nothing to commit"
-          # A PR merged while this run was building moves main, and a plain push
-          # is then rejected and the release never happens. Replay the bump on
-          # top of main instead; it touches only the version lines.
-          git pull --rebase origin main
-          git push origin HEAD:main
+          # Bump on top of the newest main, not on the commit that was built.
+          # A PR merged during the build moves main; replaying a bump made on
+          # the old commit conflicts on the very version line the previous
+          # release changed. Editing main's tip cannot conflict, and a push
+          # that still loses a race just starts over from the new tip.
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git checkout -B release-bump FETCH_HEAD
+            sed -i "s/^version = \".*\"/version = \"$VERSION\"/" Cargo.toml
+            # Cargo.lock records the workspace package's own version, so bumping
+            # Cargo.toml alone leaves the lock stale and every later `--locked`
+            # check dies with "cannot update the lock file". `--workspace` touches
+            # only the members, so no dependency version moves.
+            cargo update --workspace
+            git add Cargo.toml Cargo.lock
+            # [skip ci] keeps this push from starting the workflow again
+            git commit -m "chore(release): v$VERSION [skip ci]" || echo "nothing to commit"
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            echo "main moved during the push (attempt $attempt), retrying"
+          done
+          exit 1
 
       - name: Publish
         env:
@@ -258,9 +267,11 @@ jobs:
             echo "release $tag already exists, uploading/replacing assets"
             gh release upload "$tag" dist/*.tar.gz dist/SHA256SUMS --clobber
           else
-            # Tag the commit that was built: after the rebase above, HEAD may
-            # also hold PRs merged during the build, which are not in these
-            # archives and belong to the next release.
+            # Tag the commit that was built: the bump commit sits on main's tip,
+            # which may also hold PRs merged during the build, which are not in
+            # these archives and belong to the next release. The cost is that
+            # Cargo.toml at the tag still names the previous version; the
+            # archives are right, because the build step sets the version.
             gh release create "$tag" dist/*.tar.gz dist/SHA256SUMS \
               --title "KubeTitan $tag" \
               --notes-file notes.md \
