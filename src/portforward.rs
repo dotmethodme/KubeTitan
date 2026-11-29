@@ -183,13 +183,21 @@ fn spawn(app: &mut App, id: String, request: Request, listener: std::net::TcpLis
 
 /// Open a saved forward again, on the port it had: whatever already points at
 /// the address keeps working.
+/// Whether the forward still holds its local port: its task is alive even when
+/// a connection through it has failed.
+pub fn is_listening(app: &App, id: &str) -> bool {
+    app.forward_tasks.contains_key(id)
+}
+
 pub fn connect(app: &mut App, id: &str) -> Result<(), String> {
     let Some(forward) = app.forwards.iter().find(|f| f.id == id).cloned() else {
         return Err(format!("no port forward `{id}`"));
     };
     // A row that failed can be connected again: the failure may have been the
     // cluster's answer to one attempt, not a fact about the forward.
-    if forward.status == Status::Active {
+    // A failed connection marks the row Error but leaves its listener up, so
+    // the task, not the status, says whether the port is still ours.
+    if forward.status == Status::Active || is_listening(app, id) {
         return Err(format!("{} is already active", label(&forward)));
     }
     if !forward.context.is_empty() && forward.context != app.context_label() {

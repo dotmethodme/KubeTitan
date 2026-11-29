@@ -288,7 +288,10 @@ pub fn port_forwards(app: &mut App, ui: &mut Ui) {
             let id = forward.id.clone();
             let name = forward.name.clone();
             let local = format!("127.0.0.1:{}", forward.local_port);
-            let connected = forward.status == crate::portforward::Status::Active;
+            // an Error row whose listener is still up must offer Disconnect:
+            // Connect would only fail with "address in use"
+            let connected = forward.status == crate::portforward::Status::Active
+                || crate::portforward::is_listening(app, &forward.id);
             response.context_menu(|ui| {
                 ui.set_min_width(200.0);
                 if ui.button("Copy local address").clicked() {
