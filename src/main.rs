@@ -53,9 +53,17 @@ fn main() -> Result<()> {
     let rt = tokio::runtime::Runtime::new()?;
     // Reopen on the context picked last run; if it has gone away (kubeconfig
     // edited, cluster deleted) fall back to kube's own resolution and forget it.
+    // With no saved context (every first launch) that resolution is the answer
+    // straight away: `connect(None)` means in-cluster, which on a desktop
+    // only fails, prints a warning and rewrites settings before falling back.
     let mut settings = settings::load();
-    let client = match rt.block_on(cluster::connect(settings.context.as_deref())) {
+    let first = match settings.context.as_deref() {
+        Some(name) => rt.block_on(cluster::connect(Some(name))),
+        None => rt.block_on(cluster::connect_default()),
+    };
+    let client = match first {
         Ok(client) => client,
+        Err(e) if settings.context.is_none() => return Err(anyhow::Error::msg(e)),
         Err(e) => {
             eprintln!(
                 "context `{}` unavailable: {e}",

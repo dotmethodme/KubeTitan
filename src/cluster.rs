@@ -20,7 +20,10 @@ use kube::{
     api::{Api, DeleteParams, ListParams, LogParams, Patch, PatchParams},
     config::KubeConfigOptions,
     core::{ApiResource, DynamicObject, GroupVersionKind},
-    runtime::watcher::{Config as WatcherConfig, Event, watcher},
+    runtime::{
+        WatchStreamExt,
+        watcher::{Config as WatcherConfig, Event, watcher},
+    },
 };
 use serde_json::json;
 use std::collections::HashMap;
@@ -73,6 +76,11 @@ pub enum Watch {
     Delete(String),
     /// The initial list is complete: what we hold is now authoritative.
     InitDone,
+    /// The watcher hit an error and is retrying: stop the loading skeleton, but
+    /// unlike `InitDone` do not clear the notice. The failure travels on the
+    /// status channel, and its relay can deliver it before this one, so an
+    /// `InitDone` here used to wipe the very banner that said what went wrong.
+    Stalled,
 }
 
 /// `namespace/name` — the identity used everywhere in the UI.
@@ -93,9 +101,11 @@ pub fn api_for(client: Client, kind: &Kind, ns: &str) -> Api<DynamicObject> {
     }
 }
 
-/// Keep the log buffer bounded; called by the UI after each append.
+/// Keep the log buffer bounded; called by the UI after each append. It trims
+/// in batches: dropping one line from the front of a full `Vec` shifts all
+/// 5000 entries, and a chatty pod did that for every line it printed.
 pub fn cap_logs(logs: &mut Vec<String>) {
-    if logs.len() > LOG_BUFFER_LINES {
+    if logs.len() > LOG_BUFFER_LINES + LOG_BUFFER_LINES / 10 {
         let excess = logs.len() - LOG_BUFFER_LINES;
         logs.drain(..excess);
     }
@@ -117,7 +127,12 @@ pub fn start_watcher(
     let api = api_for(client, kind, &ns);
     let label = kind.label.to_string();
     rt.spawn(async move {
-        let mut stream = Box::pin(watcher(api, WatcherConfig::default()));
+        // Without a backoff the watcher re-lists immediately after an error, so a
+        // 403 or an unreachable apiserver became a hot loop of requests, repaints
+        // and banners.
+        let mut stream = Box::pin(watcher(api, WatcherConfig::default()).default_backoff());
+        // the same failure repeating is one banner, not one per retry
+        let mut last_error: Option<String> = None;
         while let Some(event) = stream.next().await {
             egui_ctx.request_repaint();
             match event {
@@ -126,16 +141,23 @@ pub fn start_watcher(
                     send(&tx, source, Watch::Apply(Box::new(obj)))
                 }
                 Ok(Event::Delete(obj)) => send(&tx, source, Watch::Delete(obj_key(&obj))),
-                Ok(Event::InitDone) => send(&tx, source, Watch::InitDone),
+                Ok(Event::InitDone) => {
+                    last_error = None;
+                    send(&tx, source, Watch::InitDone)
+                }
                 Err(e) => {
                     // the watcher retries internally; stop the skeleton so the
                     // view does not spin forever, then say why we stalled — in
                     // that order, so the failure is the last word and the banner
                     // survives the view going quiet
                     if source == Source::Main {
-                        send(&tx, source, Watch::InitDone);
+                        send(&tx, source, Watch::Stalled);
                     }
-                    let _ = status.send(notice::fail(format!("{label} watcher: {e}")));
+                    let message = format!("{label} watcher: {e}");
+                    if last_error.as_ref() != Some(&message) {
+                        let _ = status.send(notice::fail(message.clone()));
+                        last_error = Some(message);
+                    }
                 }
             }
         }
@@ -251,14 +273,17 @@ fn parse_cpu_milli(q: &str) -> u64 {
     } else if let Some(u) = q.strip_suffix('u') {
         u.parse::<u64>().unwrap_or(0) / 1_000
     } else {
-        q.parse::<f64>().unwrap_or(0.0) as u64 * 1000
+        // whole or fractional cores: "0.5" is 500m, so scale before truncating
+        (q.parse::<f64>().unwrap_or(0.0) * 1000.0) as u64
     }
 }
 
 /// `30Mi`, `1234567`, `2Gi` → bytes.
 fn parse_mem_bytes(q: &str) -> u64 {
     const KIB: f64 = 1024.0;
-    let (num, mult) = if let Some(v) = q.strip_suffix("Ki") {
+    let (num, mult) = if let Some(v) = q.strip_suffix("Ti") {
+        (v, KIB * KIB * KIB * KIB)
+    } else if let Some(v) = q.strip_suffix("Ki") {
         (v, KIB)
     } else if let Some(v) = q.strip_suffix("Mi") {
         (v, KIB * KIB)
@@ -268,6 +293,8 @@ fn parse_mem_bytes(q: &str) -> u64 {
         (v, 1000.0)
     } else if let Some(v) = q.strip_suffix('M') {
         (v, 1e6)
+    } else if let Some(v) = q.strip_suffix('T') {
+        (v, 1e12)
     } else if let Some(v) = q.strip_suffix('G') {
         (v, 1e9)
     } else {
@@ -349,6 +376,15 @@ pub fn pod_all_containers(pod: &kube::core::DynamicObject) -> Vec<String> {
     names
 }
 
+/// What a log follow sends: a line of the container's output, or the
+/// follower's own word about the stream. Kept apart by type, not by a prefix on
+/// the text, so a container that prints `LOG_ERR: …` is just output and cannot
+/// raise an app banner.
+pub enum LogEvent {
+    Line(String),
+    Notice(String),
+}
+
 /// One pod's log follow: which pod, which container, and how to tag its lines.
 pub struct LogRequest {
     pub namespace: String,
@@ -370,7 +406,7 @@ pub fn follow_pod_logs(
     rt: &tokio::runtime::Runtime,
     client: Client,
     request: LogRequest,
-    tx: Sender<String>,
+    tx: Sender<LogEvent>,
     egui_ctx: egui::Context,
 ) -> JoinHandle<()> {
     let LogRequest {
@@ -410,14 +446,18 @@ pub fn follow_pod_logs(
                             Some(Ok(line)) => {
                                 egui_ctx.request_repaint();
                                 lines_seen = true;
-                                let _ = tx.send(decorate(line));
+                                // a stream that delivers again has recovered: the limit is on
+                                // drops in a row, not per session, or a long follow behind an
+                                // idle-timeout proxy gives up for good after its sixth
+                                drops = 0;
+                                let _ = tx.send(LogEvent::Line(decorate(line)));
                             }
                             Some(Err(e)) => {
                                 debug_log(&format!("log stream dropped: {e}"));
                                 break;
                             }
                             None => {
-                                let _ = tx.send(notice::status("stream closed"));
+                                let _ = tx.send(LogEvent::Notice(notice::status("stream closed")));
                                 return;
                             }
                         }
@@ -425,13 +465,15 @@ pub fn follow_pod_logs(
 
                     drops += 1;
                     if drops > LOG_RECONNECTS {
-                        let _ = tx.send(notice::err(format!(
+                        let _ = tx.send(LogEvent::Notice(notice::err(format!(
                             "log stream dropped {drops} times, giving up"
-                        )));
+                        ))));
                         return;
                     }
                     if lines_seen {
-                        let _ = tx.send(notice::status("log stream interrupted, reconnecting…"));
+                        let _ = tx.send(LogEvent::Notice(notice::status(
+                            "log stream interrupted, reconnecting…",
+                        )));
                         // reconnecting prints only what is written from now on
                         lp.tail_lines = Some(0);
                     }
@@ -440,11 +482,13 @@ pub fn follow_pod_logs(
                 Err(e) => {
                     let msg = e.to_string();
                     if msg.contains("waiting to start") {
-                        let _ = tx.send(notice::status("container waiting to start…"));
+                        let _ = tx.send(LogEvent::Notice(notice::status(
+                            "container waiting to start…",
+                        )));
                         tokio::time::sleep(Duration::from_secs(2)).await;
                         continue;
                     }
-                    let _ = tx.send(notice::err(format!("open stream: {msg}")));
+                    let _ = tx.send(LogEvent::Notice(notice::err(format!("open stream: {msg}"))));
                     return;
                 }
             }
@@ -460,7 +504,7 @@ pub fn delete(
     ns: String,
     name: String,
     tx: Sender<String>,
-) -> JoinHandle<()> {
+) {
     rt.spawn(async move {
         let api = api_for(client, kind, &ns);
         let msg = match api.delete(&name, &DeleteParams::default()).await {
@@ -468,7 +512,7 @@ pub fn delete(
             Err(e) => notice::err(format!("delete {name}: {e}")),
         };
         let _ = tx.send(msg);
-    })
+    });
 }
 
 /// Rolling restart: bump the pod template's `restartedAt` annotation, exactly
@@ -480,7 +524,7 @@ pub fn restart(
     ns: String,
     name: String,
     tx: Sender<String>,
-) -> JoinHandle<()> {
+) {
     rt.spawn(async move {
         let api = api_for(client, kind, &ns);
         let now = jiff::Timestamp::now().to_string();
@@ -497,7 +541,7 @@ pub fn restart(
             Err(e) => notice::err(format!("restart {name}: {e}")),
         };
         let _ = tx.send(msg);
-    })
+    });
 }
 
 /// Scale a workload.
@@ -509,7 +553,7 @@ pub fn scale(
     name: String,
     replicas: i64,
     tx: Sender<String>,
-) -> JoinHandle<()> {
+) {
     rt.spawn(async move {
         let api = api_for(client, kind, &ns);
         let patch = json!({ "spec": { "replicas": replicas } });
@@ -521,7 +565,7 @@ pub fn scale(
             Err(e) => notice::err(format!("scale {name}: {e}")),
         };
         let _ = tx.send(msg);
-    })
+    });
 }
 
 /// Drops `metadata.managedFields` from an object's data. It is the apiserver's
@@ -560,6 +604,26 @@ pub fn data_entries(object: &DynamicObject, is_secret: bool) -> Vec<(String, Str
     entries
 }
 
+/// The secret keys `data_entries` shows as raw base64 because they do not
+/// decode to text (a keystore, a DER certificate). An edit of one is already
+/// base64 and must not be encoded a second time.
+pub fn raw_keys(object: &DynamicObject, is_secret: bool) -> Vec<String> {
+    if !is_secret {
+        return Vec::new();
+    }
+    object
+        .data
+        .get("data")
+        .and_then(|data| data.as_object())
+        .map(|map| {
+            map.iter()
+                .filter(|(_, value)| decode_base64(value.as_str().unwrap_or_default()).is_none())
+                .map(|(key, _)| key.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn decode_base64(text: &str) -> Option<String> {
     use base64::Engine as _;
     let bytes = base64::engine::general_purpose::STANDARD
@@ -586,12 +650,17 @@ pub fn changed_entries(
 }
 
 /// The merge patch for an edit: the changed keys only, base64-encoded again when
-/// the object is a secret.
-pub fn data_patch(changed: &[(String, String)], is_secret: bool) -> serde_json::Value {
+/// the object is a secret, except for `raw` keys, which were shown and edited
+/// as base64 already.
+pub fn data_patch(
+    changed: &[(String, String)],
+    is_secret: bool,
+    raw: &[String],
+) -> serde_json::Value {
     use base64::Engine as _;
     let mut data = serde_json::Map::new();
     for (key, value) in changed {
-        let encoded = if is_secret {
+        let encoded = if is_secret && !raw.contains(key) {
             base64::engine::general_purpose::STANDARD.encode(value)
         } else {
             value.clone()
@@ -601,19 +670,19 @@ pub fn data_patch(changed: &[(String, String)], is_secret: bool) -> serde_json::
     serde_json::json!({ "data": data })
 }
 
-/// Write a secret's or configmap's values back.
+/// Write a secret's or configmap's values back. `patch` is `data_patch`'s
+/// output, already `{"data": …}`, and is sent as it is.
 pub fn patch_data(
     rt: &tokio::runtime::Runtime,
     client: Client,
     kind: &'static Kind,
     ns: String,
     name: String,
-    data: serde_json::Value,
+    patch: serde_json::Value,
     tx: Sender<String>,
-) -> JoinHandle<()> {
+) {
     rt.spawn(async move {
         let api = api_for(client, kind, &ns);
-        let patch = serde_json::json!({ "data": data });
         let msg = match api
             .patch(&name, &PatchParams::default(), &Patch::Merge(&patch))
             .await
@@ -622,42 +691,69 @@ pub fn patch_data(
             Err(e) => notice::err(format!("save {name}: {e}")),
         };
         let _ = tx.send(msg);
-    })
+    });
+}
+
+/// The draft must still name the object it was opened on. A missing namespace
+/// is filled in from the selection (kubectl would use its own default, which
+/// is how an edit in `prod` used to land in `default`).
+pub fn check_apply_target(object: &mut DynamicObject, ns: &str, name: &str) -> Result<(), String> {
+    match object.metadata.name.as_deref() {
+        None => return Err("the YAML has no metadata.name".to_string()),
+        Some(drafted) if drafted != name => {
+            return Err(format!(
+                "the YAML names \u{201c}{drafted}\u{201d}, but this drawer edits \u{201c}{name}\u{201d}; \
+                 renaming would create a second object"
+            ));
+        }
+        Some(_) => {}
+    }
+    match object.metadata.namespace.as_deref() {
+        None | Some("") if !ns.is_empty() => object.metadata.namespace = Some(ns.to_string()),
+        Some(drafted) if drafted != ns && !drafted.is_empty() => {
+            return Err(format!(
+                "the YAML is in namespace \u{201c}{drafted}\u{201d}, but this object is in \u{201c}{ns}\u{201d}"
+            ));
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 /// Server-side apply, the equivalent of the Wails app's
 /// `kubectl apply --server-side --field-manager kubetitan [--force-conflicts]`:
-/// the object's identity is read from the YAML itself, as kubectl reads it from
-/// the file. Returns kubectl's sentence (`deployment.apps/blog configured`).
+/// the edit applies to the object the drawer shows (`ns`/`name`), and a draft
+/// that renames it or moves it to another namespace is refused rather than
+/// creating a second object. Returns kubectl's sentence
+/// (`deployment.apps/blog configured`).
+#[allow(clippy::too_many_arguments)]
 pub fn apply_yaml(
     rt: &tokio::runtime::Runtime,
     client: Client,
     kind: &'static Kind,
+    ns: String,
+    name: String,
     yaml: String,
     force: bool,
     tx: Sender<Result<String, String>>,
 ) -> JoinHandle<()> {
     rt.spawn(async move {
-        let object: DynamicObject = match serde_yaml::from_str(&yaml) {
+        let mut object: DynamicObject = match serde_yaml::from_str(&yaml) {
             Ok(object) => object,
             Err(e) => {
                 let _ = tx.send(Err(format!("invalid YAML: {e}")));
                 return;
             }
         };
-        let Some(name) = object.metadata.name.clone() else {
-            let _ = tx.send(Err("the YAML has no metadata.name".to_string()));
+        if let Err(e) = check_apply_target(&mut object, &ns, &name) {
+            let _ = tx.send(Err(e));
             return;
-        };
-        let ns = object
-            .metadata
-            .namespace
-            .clone()
-            .unwrap_or_else(|| "default".to_string());
-        // the resourceVersion we sent back tells us whether the apiserver
-        // changed anything: SSA does not bump it on a no-op, like kubectl's
-        // "unchanged"
-        let sent_rv = object.metadata.resource_version.clone();
+        }
+        // The resourceVersion shown was current when the tab was fetched. Sent
+        // back, SSA treats it as a precondition and a busy object (a Deployment
+        // whose status moves every few seconds) answers 409. It is kept only to
+        // tell "unchanged" from "configured": SSA does not bump it on a no-op.
+        let sent_rv = object.metadata.resource_version.take();
 
         let api = api_for(client, kind, &ns);
         let params = if force {
@@ -940,15 +1036,19 @@ pub fn start_apps_poller(
                 }
             }
             if let Some(msg) = failure {
-                // a half-listed grid would make cards appear and vanish; wait
-                // for a clean pass instead
-                if msg != last_error {
+                // A one-off failure would make cards appear and vanish, so the
+                // first one waits for a clean pass. The same failure twice is
+                // not transient (RBAC that allows deployments but not
+                // statefulsets): show what could be listed rather than nothing.
+                let repeated = msg == last_error;
+                if !repeated {
                     debug_log(&format!("apps list failed: {msg}"));
                     last_error = msg;
+                    continue;
                 }
-                continue;
+            } else {
+                last_error.clear();
             }
-            last_error.clear();
             rows.sort_by(|a, b| a.name.cmp(&b.name));
             let _ = tx.send(rows);
             egui_ctx.request_repaint();
@@ -1038,6 +1138,7 @@ pub fn start_object_events_poller(
     rt: &tokio::runtime::Runtime,
     client: Client,
     ns: String,
+    kind: &'static str,
     name: String,
     tx: Sender<Vec<EventRow>>,
     egui_ctx: egui::Context,
@@ -1049,7 +1150,11 @@ pub fn start_object_events_poller(
         } else {
             Api::namespaced_with(client, &ns, &ar)
         };
-        let params = ListParams::default().fields(&format!("involvedObject.name={name}"));
+        // name alone mixes a Deployment, its Service and its HPA when they share
+        // one, which they usually do
+        let params = ListParams::default().fields(&format!(
+            "involvedObject.kind={kind},involvedObject.name={name}"
+        ));
         let mut ticker = tokio::time::interval(OBJECT_EVENTS_POLL_INTERVAL);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut last_error = String::new();

@@ -3,8 +3,12 @@
 use super::watch::{forward_lines, selector_labels};
 use super::*;
 
+/// The most pods a workload's combined logs follow at once.
+const WORKLOAD_LOG_STREAMS: usize = 20;
+
 impl App {
     pub(crate) fn stop_logs(&mut self) {
+        self.log_generation += 1;
         for task in self.log_tasks.drain(..) {
             task.abort();
         }
@@ -30,7 +34,7 @@ impl App {
         let namespace = sel.namespace.clone();
         let name = sel.name.clone();
         let object = sel.object.clone();
-        let tx = forward_lines(self.tx.clone());
+        let tx = forward_lines(self.tx.clone(), self.log_generation);
         let ctx = self.egui_ctx.clone();
 
         match kind.logs {
@@ -59,16 +63,21 @@ impl App {
                         .push(notice::status("no pods match this selector yet"));
                     return;
                 }
-                for (ns, pod) in pods {
+                // one follow per pod: a 200-replica workload must not open 200
+                // concurrent streams against the apiserver
+                if pods.len() > WORKLOAD_LOG_STREAMS {
+                    self.logs.push(notice::status(format!(
+                        "following {WORKLOAD_LOG_STREAMS} of {} pods",
+                        pods.len()
+                    )));
+                }
+                for (ns, pod) in pods.into_iter().take(WORKLOAD_LOG_STREAMS) {
                     // workload logs aggregate one pod per stream: tag the stream
-                    // with each pod's own first container
+                    // with each pod's own first container (the store is keyed
+                    // `ns/name`, so this is a lookup, not a scan per pod)
                     let container = self
                         .pods
-                        .values()
-                        .find(|p| {
-                            p.metadata.name.as_deref() == Some(pod.as_str())
-                                && p.metadata.namespace.as_deref() == Some(ns.as_str())
-                        })
+                        .get(&format!("{ns}/{pod}"))
                         .and_then(|p| cluster::pod_containers(p).first().cloned());
                     let task = cluster::follow_pod_logs(
                         &self.rt,

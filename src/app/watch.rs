@@ -8,6 +8,28 @@ impl App {
     // informers
     // -----------------------------------------------------------------------
 
+    /// A new generation for `source`'s watcher; events stamped with an older
+    /// one are from a watcher that has been replaced.
+    fn next_watch_generation(&mut self, source: cluster::Source) -> u64 {
+        let slot = &mut self.watch_generation[source as usize];
+        *slot += 1;
+        *slot
+    }
+
+    /// Off a resource list, a cluster or namespace change has nothing to restart
+    /// the list watcher with, so it stops. Left running it would refill the store
+    /// from the old cluster, and its events would pass the generation check.
+    pub(super) fn stop_informer(&mut self) {
+        if let Some(task) = self.watch_task.take() {
+            task.abort();
+        }
+        self.next_watch_generation(cluster::Source::Main);
+        self.objects.clear();
+        self.store_kind = None;
+        self.loading = false;
+        self.stores_changed();
+    }
+
     pub(super) fn restart_informer(&mut self, kind_id: &'static str) {
         if let Some(task) = self.watch_task.take() {
             task.abort();
@@ -16,17 +38,19 @@ impl App {
             return;
         };
         self.objects.clear();
+        self.stores_changed();
         self.store_kind = Some(kind_id);
         self.loading = true;
         self.load_started = Instant::now();
 
+        let generation = self.next_watch_generation(cluster::Source::Main);
         let task = cluster::start_watcher(
             &self.rt,
             self.client.clone(),
             kind,
             self.namespace.clone(),
             cluster::Source::Main,
-            forward_watch(self.tx.clone()),
+            forward_watch(self.tx.clone(), generation),
             forward_status(self.tx.clone()),
             self.egui_ctx.clone(),
         );
@@ -38,7 +62,10 @@ impl App {
             if let Some(task) = self.metrics_task.take() {
                 task.abort();
             }
+            // events already queued from the aborted task must not refill it
+            self.next_watch_generation(cluster::Source::Metrics);
             self.metrics.clear();
+            self.stores_changed();
         }
     }
 
@@ -47,11 +74,13 @@ impl App {
             task.abort();
         }
         self.metrics.clear();
+        self.stores_changed();
+        let generation = self.next_watch_generation(cluster::Source::Metrics);
         let task = cluster::start_metrics_watcher(
             &self.rt,
             self.client.clone(),
             self.namespace.clone(),
-            forward_watch(self.tx.clone()),
+            forward_watch(self.tx.clone(), generation),
             self.egui_ctx.clone(),
         );
         self.metrics_task = Some(task);
@@ -96,13 +125,14 @@ impl App {
         if self.pods_task.is_some() {
             return;
         }
+        let generation = self.next_watch_generation(cluster::Source::Pods);
         let task = cluster::start_watcher(
             &self.rt,
             self.client.clone(),
             kinds::by_id("pods").expect("pods in catalog"),
             String::new(),
             cluster::Source::Pods,
-            forward_watch(self.tx.clone()),
+            forward_watch(self.tx.clone(), generation),
             forward_status(self.tx.clone()),
             self.egui_ctx.clone(),
         );
@@ -119,6 +149,7 @@ impl App {
             &self.rt,
             self.client.clone(),
             selection.namespace.clone(),
+            selection.kind.kind,
             selection.name.clone(),
             forward_object_events(self.tx.clone()),
             self.egui_ctx.clone(),
@@ -243,6 +274,15 @@ impl App {
             }
             return;
         }
+        if matches!(event, cluster::Watch::Stalled) {
+            // the skeleton stops; the failure notice, wherever it is in the
+            // queue, stays the last word
+            if source == cluster::Source::Main {
+                self.loading = false;
+            }
+            return;
+        }
+        self.stores_changed();
         let map = match source {
             cluster::Source::Main => &mut self.objects,
             cluster::Source::Pods => &mut self.pods,
@@ -254,15 +294,44 @@ impl App {
                 // stored objects never need the apiserver's bookkeeping, and it
                 // is a third of a pod's payload: drop it on the way in
                 cluster::strip_managed_fields(&mut obj.data);
-                map.insert(cluster::obj_key(&obj), *obj);
+                let key = cluster::obj_key(&obj);
+                // The drawer shows the object as it is now, not as it was when
+                // the row was clicked: a pod that crashes says so, and a saved
+                // value shows the saved value.
+                if source == cluster::Source::Main
+                    && let Some(selection) = self.selection.as_mut()
+                    && selected_key(selection) == key
+                {
+                    selection.object = Arc::new((*obj).clone());
+                }
+                map.insert(key, *obj);
             }
             cluster::Watch::Delete(key) => {
                 map.remove(&key);
+                let gone = source == cluster::Source::Main
+                    && self
+                        .selection
+                        .as_ref()
+                        .is_some_and(|selection| selected_key(selection) == key);
+                if gone {
+                    let name = self.selection.as_ref().map(|s| s.name.clone());
+                    self.close_drawer();
+                    if let Some(name) = name {
+                        self.flash_status(format!("{name} was deleted"));
+                    }
+                }
             }
-            cluster::Watch::InitDone => {}
+            cluster::Watch::InitDone | cluster::Watch::Stalled => {}
         }
     }
 }
+
+/// The selection's key in the object maps, in `cluster::obj_key`'s shape
+/// (`ns/name`, and `/name` for a cluster-scoped object).
+fn selected_key(selection: &Selection) -> String {
+    format!("{}/{}", selection.namespace, selection.name)
+}
+
 // ---------------------------------------------------------------------------
 // channel adapters (cluster tasks write, the UI thread drains)
 // ---------------------------------------------------------------------------
@@ -367,13 +436,17 @@ pub(super) fn forward_timeline(
     t
 }
 
+/// Relay one watcher's events, stamped with its generation. Aborting a watcher
+/// does not take back what it already queued; without the stamp, pods from the
+/// old view could land in the new view's table after its Reset.
 pub(super) fn forward_watch(
     tx: mpsc::Sender<Msg>,
+    generation: u64,
 ) -> mpsc::Sender<(cluster::Source, cluster::Watch)> {
     let (t, r) = mpsc::channel::<(cluster::Source, cluster::Watch)>();
     std::thread::spawn(move || {
         while let Ok(ev) = r.recv() {
-            if tx.send(Msg::Watch(ev.0, ev.1)).is_err() {
+            if tx.send(Msg::Watch(generation, ev.0, ev.1)).is_err() {
                 break;
             }
         }
@@ -381,14 +454,22 @@ pub(super) fn forward_watch(
     t
 }
 
-pub(super) fn forward_lines(tx: mpsc::Sender<Msg>) -> mpsc::Sender<String> {
-    let (t, r) = mpsc::channel::<String>();
+/// Relay a log follow's events. Lines carry the generation of the streams
+/// they belong to, so lines still queued from the previous pod are dropped
+/// instead of landing at the top of the next pod's pane.
+pub(super) fn forward_lines(
+    tx: mpsc::Sender<Msg>,
+    generation: u64,
+) -> mpsc::Sender<cluster::LogEvent> {
+    let (t, r) = mpsc::channel::<cluster::LogEvent>();
     std::thread::spawn(move || {
-        while let Ok(line) = r.recv() {
-            if notice::is_notice(&line) {
-                let _ = tx.send(Msg::Status(line));
-            } else {
-                let _ = tx.send(Msg::LogLine(line));
+        while let Ok(event) = r.recv() {
+            let msg = match event {
+                cluster::LogEvent::Line(line) => Msg::LogLine(generation, line),
+                cluster::LogEvent::Notice(notice) => Msg::Status(notice),
+            };
+            if tx.send(msg).is_err() {
+                break;
             }
         }
     });

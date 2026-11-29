@@ -9,7 +9,6 @@
 //! and the container port its `targetPort` names), because the API only forwards
 //! to pods.
 
-use std::collections::HashMap;
 use std::sync::mpsc::Sender;
 
 use k8s_openapi::api::core::v1::Pod;
@@ -46,14 +45,6 @@ impl Target {
             Target::Service => "service",
         }
     }
-
-    pub fn parse(text: &str) -> Option<Target> {
-        match text.to_ascii_lowercase().as_str() {
-            "pod" | "pods" => Some(Target::Pod),
-            "service" | "services" | "svc" => Some(Target::Service),
-            _ => None,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,6 +79,10 @@ impl Status {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Forward {
     pub id: String,
+    /// The kubeconfig context it was set up on. A saved `db:5432` from prod must
+    /// not reconnect to whatever cluster is selected today. Empty for forwards
+    /// saved before contexts were recorded.
+    pub context: String,
     pub namespace: String,
     pub target: Target,
     pub name: String,
@@ -136,8 +131,10 @@ pub fn start(app: &mut App, request: Request) -> Result<String, String> {
         .map_or(request.local_port, |a| a.port());
 
     let id = app.next_forward_id();
+    let context = app.context_label().to_string();
     app.forwards.push(Forward {
         id: id.clone(),
+        context,
         namespace: namespace.clone(),
         target: request.target,
         name: name.clone(),
@@ -186,14 +183,29 @@ fn spawn(app: &mut App, id: String, request: Request, listener: std::net::TcpLis
 
 /// Open a saved forward again, on the port it had: whatever already points at
 /// the address keeps working.
+/// Whether the forward still holds its local port: its task is alive even when
+/// a connection through it has failed.
+pub fn is_listening(app: &App, id: &str) -> bool {
+    app.forward_tasks.contains_key(id)
+}
+
 pub fn connect(app: &mut App, id: &str) -> Result<(), String> {
     let Some(forward) = app.forwards.iter().find(|f| f.id == id).cloned() else {
         return Err(format!("no port forward `{id}`"));
     };
     // A row that failed can be connected again: the failure may have been the
     // cluster's answer to one attempt, not a fact about the forward.
-    if forward.status == Status::Active {
+    // A failed connection marks the row Error but leaves its listener up, so
+    // the task, not the status, says whether the port is still ours.
+    if forward.status == Status::Active || is_listening(app, id) {
         return Err(format!("{} is already active", label(&forward)));
+    }
+    if !forward.context.is_empty() && forward.context != app.context_label() {
+        return Err(format!(
+            "{} was set up on context {}; switch to it to connect",
+            label(&forward),
+            forward.context
+        ));
     }
     let listener = bind(forward.local_port)?;
     let request = Request {
@@ -225,8 +237,11 @@ pub enum Update {
     },
     /// A connection reached the pod: the forward works.
     Connected { id: String },
-    /// The forward stopped working, and why.
+    /// The forward stopped working, and why: the listener is gone.
     Failed { id: String, error: String },
+    /// One connection failed while the listener carries on: the row shows the
+    /// reason, and the forward can still be stopped.
+    ConnectionFailed { id: String, error: String },
 }
 
 /// Stop listening, and keep the forward in the list: a saved forward is one the
@@ -261,6 +276,8 @@ pub fn remove(app: &mut App, id: &str) -> Result<(), String> {
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Saved {
     pub id: String,
+    #[serde(default)]
+    pub context: String,
     pub namespace: String,
     pub target: Target,
     pub name: String,
@@ -280,6 +297,7 @@ impl Forward {
     fn saved(&self) -> Saved {
         Saved {
             id: self.id.clone(),
+            context: self.context.clone(),
             namespace: self.namespace.clone(),
             target: self.target,
             name: self.name.clone(),
@@ -294,6 +312,7 @@ impl Saved {
         Forward {
             pod: self.name.clone(),
             id: self.id,
+            context: self.context,
             namespace: self.namespace,
             target: self.target,
             name: self.name,
@@ -345,30 +364,64 @@ async fn serve(
     tx: &Sender<crate::app::Msg>,
     id: &str,
 ) -> Result<(), String> {
-    let (pod, remote_port) = resolve(&client, namespace, request).await?;
-    // the pod a service resolved to is worth showing: it is where the bytes go
-    let _ = tx.send(crate::app::Msg::Forward(Update::Resolved {
-        id: id.to_string(),
-        pod: pod.clone(),
-        remote_port,
-    }));
+    let mut target = resolve(&client, namespace, request).await?;
+    send_resolved(tx, id, &target);
+    // Connections belong to this task: when Stop aborts it, the set is dropped
+    // and every open tunnel with it, instead of running on detached.
+    let mut connections = tokio::task::JoinSet::new();
+    // Set by a failed connection: the pod a service resolved to may be gone
+    // after a rollout, so the next connection looks again.
+    let stale = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
 
     loop {
         let (socket, _) = match listener.accept().await {
             Ok(pair) => pair,
             Err(e) => return Err(format!("stopped listening: {e}")),
         };
+        while connections.try_join_next().is_some() {}
+        if stale.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            match resolve(&client, namespace, request).await {
+                Ok(fresh) => {
+                    target = fresh;
+                    send_resolved(tx, id, &target);
+                }
+                Err(error) => {
+                    stale.store(true, std::sync::atomic::Ordering::Relaxed);
+                    let _ = tx.send(crate::app::Msg::Forward(Update::ConnectionFailed {
+                        id: id.to_string(),
+                        error,
+                    }));
+                    continue;
+                }
+            }
+        }
         let client = client.clone();
-        let pod = pod.clone();
+        let (pod, remote_port) = target.clone();
         let tx = tx.clone();
         let id = id.to_string();
         let namespace = namespace.to_string();
-        tokio::spawn(async move {
-            if let Err(e) = bridge(socket, client, &namespace, &pod, remote_port, &tx, &id).await {
-                let _ = tx.send(crate::app::Msg::Forward(Update::Failed { id, error: e }));
+        let stale = stale.clone();
+        connections.spawn(async move {
+            if let Err(error) =
+                bridge(socket, client, &namespace, &pod, remote_port, &tx, &id).await
+            {
+                stale.store(true, std::sync::atomic::Ordering::Relaxed);
+                let _ = tx.send(crate::app::Msg::Forward(Update::ConnectionFailed {
+                    id,
+                    error,
+                }));
             }
         });
     }
+}
+
+/// The pod a service resolved to is worth showing: it is where the bytes go.
+fn send_resolved(tx: &Sender<crate::app::Msg>, id: &str, target: &(String, u16)) {
+    let _ = tx.send(crate::app::Msg::Forward(Update::Resolved {
+        id: id.to_string(),
+        pod: target.0.clone(),
+        remote_port: target.1,
+    }));
 }
 
 /// One connection: a fresh forwarder, its stream, and a two-way copy.
@@ -565,6 +618,14 @@ pub fn apply(app: &mut App, update: Update) {
             }
             app.forward_tasks.remove(&id);
         }
+        Update::ConnectionFailed { id, error } => {
+            // the listener is still up, so the handle stays: Stop must keep
+            // working, or the port stays bound until the app exits
+            if let Some(forward) = app.forwards.iter_mut().find(|f| f.id == id) {
+                forward.status = Status::Error;
+                forward.error = Some(explain(&error));
+            }
+        }
     }
 }
 
@@ -658,14 +719,6 @@ impl App {
     pub(crate) fn next_forward_id(&mut self) -> String {
         self.forward_seq += 1;
         format!("pf{}", self.forward_seq)
-    }
-
-    /// Forwards by id, for the control channel's state dump.
-    pub fn forwards_by_id(&self) -> HashMap<String, Forward> {
-        self.forwards
-            .iter()
-            .map(|f| (f.id.clone(), f.clone()))
-            .collect()
     }
 }
 

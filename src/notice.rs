@@ -95,14 +95,6 @@ const FAIL: &str = "LOG_FAIL:";
 /// The log stream ended. Not a notice: the log pane shows it in place.
 const END: &str = "LOG_END:";
 
-/// Does this line belong to the notice channel rather than the log pane?
-pub fn is_notice(line: &str) -> bool {
-    line.starts_with(STATUS)
-        || line.starts_with(ERROR)
-        || line.starts_with(FAIL)
-        || line.starts_with(END)
-}
-
 /// A confirmation, for `cluster.rs` to tag.
 pub fn status(text: impl std::fmt::Display) -> String {
     format!("{STATUS} {text}")

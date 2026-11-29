@@ -59,16 +59,6 @@ fn the_log_stream_end_is_not_a_notice() {
 }
 
 #[test]
-fn every_tag_the_app_knows_is_classified() {
-    // so a new tag cannot be added without deciding where its line goes
-    assert!(is_notice(&status("scaled blog to 3")));
-    assert!(is_notice(&err("boom")));
-    assert!(is_notice(&fail("boom")));
-    assert!(is_notice("LOG_END: done"));
-    assert!(!is_notice("12:00:00 INFO serving on :8080"));
-}
-
-#[test]
 fn the_log_pane_shows_the_line_without_its_tag() {
     // a status line the app writes into the log stream on purpose
     assert_eq!(

@@ -9,12 +9,19 @@ impl App {
         let Some(pending) = self.pending.as_ref() else {
             return;
         };
+        // Namespace and context in the question: in the all-namespaces view two
+        // `nginx` rows would otherwise ask exactly the same thing.
+        let target = if pending.namespace.is_empty() {
+            pending.name.clone()
+        } else {
+            format!("{}/{}", pending.namespace, pending.name)
+        };
+        let context = self.context_label();
         let (title, message, confirm_label, danger) = match pending.action {
             Action::Delete => (
                 format!("Delete {}", pending.kind.kind),
                 format!(
-                    "Are you sure you want to delete \u{201c}{}\u{201d}? This action cannot be undone.",
-                    pending.name
+                    "Are you sure you want to delete \u{201c}{target}\u{201d} on {context}? This action cannot be undone."
                 ),
                 "Delete".to_string(),
                 true,
@@ -22,8 +29,7 @@ impl App {
             Action::Restart => (
                 format!("Restart {}", pending.kind.kind),
                 format!(
-                    "Are you sure you want to restart \u{201c}{}\u{201d}? This will trigger a rolling restart.",
-                    pending.name
+                    "Are you sure you want to restart \u{201c}{target}\u{201d} on {context}? This will trigger a rolling restart."
                 ),
                 "Restart".to_string(),
                 true,
@@ -31,8 +37,8 @@ impl App {
             // never pending: one opens its own dialog, the other a shell
             Action::Forward | Action::Terminal => return,
             Action::Scale => (
-                "Scale Deployment".to_string(),
-                pending.name.clone(),
+                format!("Scale {}", pending.kind.kind),
+                format!("{target} on {context}"),
                 "Scale".to_string(),
                 false,
             ),
@@ -87,6 +93,10 @@ impl App {
     /// Vue's `ResourceYamlApplyDialog`, driven by `widgets::yaml_apply_dialog`:
     /// the diff of the draft, then a server-side apply.
     pub(super) fn yaml_apply_dialog(&mut self, ctx: &egui::Context) {
+        // runs every frame: nothing to clone while the dialog is closed
+        if !self.yaml_review {
+            return;
+        }
         let (Some(Ok(shown)), Some(draft)) = (self.yaml.clone(), self.yaml_draft.clone()) else {
             // the drawer or the editor went away while the dialog was open
             self.yaml_review = false;

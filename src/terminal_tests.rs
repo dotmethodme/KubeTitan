@@ -69,3 +69,14 @@ fn resizing_keeps_the_screen_the_size_it_was_told() {
     parser.screen_mut().set_scrollback(5_000);
     assert_eq!(parser.screen().scrollback(), 0);
 }
+
+#[test]
+fn the_256_colour_palette_is_xterms() {
+    assert_eq!(indexed_color(1), ANSI[1]);
+    // the cube's corners and the grey ramp's ends
+    assert_eq!(indexed_color(16), Color32::from_rgb(0, 0, 0));
+    assert_eq!(indexed_color(196), Color32::from_rgb(255, 0, 0));
+    assert_eq!(indexed_color(231), Color32::from_rgb(255, 255, 255));
+    assert_eq!(indexed_color(232), Color32::from_rgb(8, 8, 8));
+    assert_eq!(indexed_color(255), Color32::from_rgb(238, 238, 238));
+}

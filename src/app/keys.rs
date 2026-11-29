@@ -41,9 +41,9 @@ impl App {
         if cmd(egui::Key::Slash) {
             self.shortcuts_open = !self.shortcuts_open;
         }
-        if cmd(egui::Key::F) {
-            self.focus_search = true;
-        }
+        // One frame's request: a Ctrl+F pressed where there is no search box
+        // must not jump the caret into the next list view that opens.
+        self.focus_search = cmd(egui::Key::F) && !self.modal_open();
 
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.dismiss_topmost();
@@ -69,7 +69,9 @@ impl App {
                 .position(|key| i.key_pressed(*key))
                 .map(|index| (index, i.modifiers))
         });
-        if let Some((index, modifiers)) = digit {
+        // Not behind a modal: Ctrl+3 under a Delete confirmation would change
+        // what the user is looking at while they decide.
+        if let Some((index, modifiers)) = digit.filter(|_| !self.modal_open()) {
             if modifiers.alt && !modifiers.command && !modifiers.ctrl {
                 if let Some(name) = self.contexts.get(index).cloned() {
                     let _ = self.switch_context(name);
@@ -90,6 +92,17 @@ impl App {
         self.palette_mode = if closing { PaletteMode::Commands } else { mode };
         self.palette_query.clear();
         self.palette_sel = 0;
+    }
+
+    /// Whether a modal is up: palette, picker, a confirmation, the forward
+    /// dialog, the shortcuts sheet or the YAML apply review.
+    pub(crate) fn modal_open(&self) -> bool {
+        self.palette_open
+            || self.picker_open
+            || self.pending.is_some()
+            || self.forward_dialog.is_some()
+            || self.shortcuts_open
+            || self.yaml_review
     }
 
     /// Escape closes the topmost thing only — palette, resource picker,

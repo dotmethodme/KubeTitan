@@ -50,9 +50,23 @@ pub const INFO: Color32 = Color32::from_rgb(0x63, 0xb3, 0xed);
 pub fn phase_color(phase: &str) -> Color32 {
     match phase {
         "Running" => OK,
-        "Pending" => WARN,
+        "Pending" | "Terminating" | "ContainerCreating" => WARN,
         "Succeeded" => INFO,
-        "Failed" | "CrashLoopBackOff" | "Unknown" => BAD,
+        "Failed"
+        | "CrashLoopBackOff"
+        | "Unknown"
+        | "Error"
+        | "OOMKilled"
+        | "ImagePullBackOff"
+        | "ErrImagePull"
+        | "CreateContainerConfigError" => BAD,
+        init if init.starts_with("Init:") => {
+            if init.contains("Error") || init.contains("BackOff") {
+                BAD
+            } else {
+                WARN
+            }
+        }
         _ => FG_MUTED,
     }
 }

@@ -213,10 +213,70 @@ fn only_the_changed_keys_are_patched() {
     let edited = data_pairs(&[("a", "1"), ("b", "3")]);
     let changed = changed_entries(&original, &edited);
     assert_eq!(changed, data_pairs(&[("b", "3")]));
-    assert_eq!(data_patch(&changed, false), json!({ "data": { "b": "3" } }));
+    assert_eq!(
+        data_patch(&changed, false, &[]),
+        json!({ "data": { "b": "3" } })
+    );
     // a secret's values go back base64-encoded
     assert_eq!(
-        data_patch(&changed, true),
+        data_patch(&changed, true, &[]),
         json!({ "data": { "b": "Mw==" } })
     );
+}
+
+#[test]
+fn a_binary_secret_value_is_not_encoded_twice() {
+    // 0xff 0xfe is not UTF-8, so the drawer shows it as the base64 it is
+    let object: DynamicObject = serde_json::from_value(json!({
+        "apiVersion": "v1",
+        "kind": "Secret",
+        "metadata": { "name": "keystore" },
+        "data": { "jks": "//4=", "user": "YWRtaW4=" }
+    }))
+    .unwrap();
+    let raw = raw_keys(&object, true);
+    assert_eq!(raw, vec!["jks".to_string()]);
+    let changed = data_pairs(&[("jks", "//8="), ("user", "root")]);
+    assert_eq!(
+        data_patch(&changed, true, &raw),
+        json!({ "data": { "jks": "//8=", "user": "cm9vdA==" } })
+    );
+}
+
+fn drafted(metadata: serde_json::Value) -> DynamicObject {
+    serde_json::from_value(json!({
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": metadata,
+    }))
+    .unwrap()
+}
+
+#[test]
+fn an_apply_fills_in_the_drawers_namespace() {
+    let mut object = drafted(json!({ "name": "blog" }));
+    assert_eq!(check_apply_target(&mut object, "prod", "blog"), Ok(()));
+    assert_eq!(object.metadata.namespace.as_deref(), Some("prod"));
+}
+
+#[test]
+fn an_apply_cannot_rename_or_move_the_object() {
+    let mut renamed = drafted(json!({ "name": "blog-2", "namespace": "prod" }));
+    assert!(check_apply_target(&mut renamed, "prod", "blog").is_err());
+    let mut moved = drafted(json!({ "name": "blog", "namespace": "staging" }));
+    assert!(check_apply_target(&mut moved, "prod", "blog").is_err());
+    let mut nameless = drafted(json!({ "namespace": "prod" }));
+    assert!(check_apply_target(&mut nameless, "prod", "blog").is_err());
+}
+
+#[test]
+fn quantities_parse_with_their_fractions() {
+    assert_eq!(parse_cpu_milli("0.5"), 500);
+    assert_eq!(parse_cpu_milli("1.5"), 1500);
+    assert_eq!(parse_cpu_milli("2"), 2000);
+    assert_eq!(parse_cpu_milli("250m"), 250);
+    assert_eq!(parse_cpu_milli("250000000n"), 250);
+    assert_eq!(parse_mem_bytes("2Gi"), 2 * 1024 * 1024 * 1024);
+    assert_eq!(parse_mem_bytes("1Ti"), 1024_u64.pow(4));
+    assert_eq!(parse_mem_bytes("3T"), 3_000_000_000_000);
 }
