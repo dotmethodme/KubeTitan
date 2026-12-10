@@ -20,8 +20,8 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         .backdrop_color(egui::Color32::from_black_alpha(140))
         .frame(
             egui::Frame::new()
-                .fill(theme::SURFACE_SECONDARY)
-                .stroke(Stroke::new(1.0, theme::EDGE))
+                .fill(theme::surface_secondary())
+                .stroke(Stroke::new(1.0, theme::edge()))
                 .corner_radius(0.0)
                 .inner_margin(egui::Margin::same(16)),
         )
@@ -31,13 +31,13 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 RichText::new("Add Resource to Favorites")
                     .size(15.0)
                     .strong()
-                    .color(theme::FG),
+                    .color(theme::fg()),
             );
             ui.add_space(2.0);
             ui.label(
                 RichText::new("Select a resource type to add to your favorites for quick access.")
                     .size(11.5)
-                    .color(theme::FG_MUTED),
+                    .color(theme::fg_muted()),
             );
             ui.add_space(12.0);
 
@@ -53,7 +53,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 ui.label(
                     RichText::new("Discovering resource types…")
                         .size(12.0)
-                        .color(theme::FG_MUTED),
+                        .color(theme::fg_muted()),
                 );
             } else {
                 let rows = filtered(app);
@@ -61,7 +61,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     ui.label(
                         RichText::new(format!("No resources match \"{}\"", app.picker_query))
                             .size(12.0)
-                            .color(theme::FG_MUTED),
+                            .color(theme::fg_muted()),
                     );
                 }
                 egui::ScrollArea::vertical()
@@ -77,7 +77,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                                 ui.label(
                                     RichText::new(category.to_uppercase())
                                         .size(10.5)
-                                        .color(theme::FG_MUTED),
+                                        .color(theme::fg_muted()),
                                 );
                                 ui.add_space(4.0);
                             }
@@ -99,7 +99,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 ui.label(
                     RichText::new(format!("{} favorites", app.favorites.len()))
                         .size(11.0)
-                        .color(theme::FG_MUTED),
+                        .color(theme::fg_muted()),
                 );
             });
         });
@@ -176,31 +176,31 @@ fn picker_row(ui: &mut egui::Ui, app: &App, resource: &crate::discovery::Resourc
     let (rect, response) = widgets::row(ui, 34.0);
     let painter = ui.painter();
     if response.hovered() {
-        painter.rect_filled(rect, 0.0, theme::SURFACE_TERTIARY);
+        painter.rect_filled(rect, 0.0, theme::surface_tertiary());
     }
     painter.text(
         rect.left_center() + Vec2::new(10.0, -7.0),
         Align2::LEFT_CENTER,
         &resource.kind,
         FontId::proportional(12.5),
-        theme::FG,
+        theme::fg(),
     );
     painter.text(
         rect.left_center() + Vec2::new(10.0, 8.0),
         Align2::LEFT_CENTER,
         resource.api_name(),
         FontId::proportional(10.5),
-        theme::FG_MUTED,
+        theme::fg_muted(),
     );
     let hint = if favorite {
         (
             format!("{} In favorites", icons::CHECK_CIRCLE_OUTLINE),
-            theme::FG_MUTED,
+            theme::fg_muted(),
         )
     } else if response.hovered() {
-        (format!("{} Add", icons::PLUS), theme::ACCENT)
+        (format!("{} Add", icons::PLUS), theme::accent())
     } else {
-        (String::new(), theme::FG_MUTED)
+        (String::new(), theme::fg_muted())
     };
     if !hint.0.is_empty() {
         painter.text(

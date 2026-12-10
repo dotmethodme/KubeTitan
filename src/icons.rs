@@ -9,7 +9,7 @@ use eframe::egui;
 pub const DASHBOARD: char = '\u{F0A1D}'; // mdi:view-dashboard-outline
 pub const HEXAGONS: char = '\u{F10F2}'; // mdi:hexagon-multiple-outline (Workloads)
 pub const MAP_MARKER: char = '\u{F07D9}'; // mdi:map-marker-outline (Discovery)
-pub const COG: char = '\u{F08BB}'; // mdi:cog-outline (Configuration)
+pub const COG: char = '\u{F08BB}'; // mdi:cog-outline (Configuration, settings)
 pub const HARDDISK: char = '\u{F02CA}'; // mdi:harddisk (Storage)
 pub const LAN_CONNECT: char = '\u{F0318}'; // mdi:lan-connect (Network)
 pub const FOLDER: char = '\u{F0256}'; // mdi:folder-outline (namespace commands)
@@ -20,7 +20,6 @@ pub const CLOSE: char = '\u{F0156}'; // mdi:close (drawer)
 pub const CHEVRON_DOWN: char = '\u{F0140}'; // mdi:chevron-down
 pub const CHECK: char = '\u{F012C}'; // mdi:check
 pub const CHEVRON_RIGHT: char = '\u{F0142}'; // mdi:chevron-right
-pub const ACCOUNT: char = '\u{F0009}'; // mdi:account-circle (header)
 
 // -- page chrome / actions --
 pub const CUBE_OUTLINE: char = '\u{F01A7}'; // mdi:cube-outline (drawer title)

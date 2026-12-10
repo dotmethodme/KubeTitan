@@ -11,9 +11,9 @@ pub fn header(app: &mut App, ui: &mut Ui) {
     egui::Panel::top("header")
         .frame(
             egui::Frame::new()
-                .fill(theme::SURFACE_SECONDARY)
+                .fill(theme::surface_secondary())
                 .inner_margin(egui::Margin::symmetric(12, 8))
-                .stroke(egui::Stroke::new(1.0, theme::EDGE)),
+                .stroke(egui::Stroke::new(1.0, theme::edge())),
         )
         .show(ui, |ui| {
             ui.add_space(3.0);
@@ -21,7 +21,7 @@ pub fn header(app: &mut App, ui: &mut Ui) {
                 ui.label(
                     RichText::new(icons::CLOUD_OUTLINE)
                         .size(14.0)
-                        .color(theme::FG_MUTED),
+                        .color(theme::fg_muted()),
                 );
                 ui.add_space(2.0);
 
@@ -39,7 +39,7 @@ pub fn header(app: &mut App, ui: &mut Ui) {
                             }
                         });
                 });
-                ui.label(RichText::new("/").size(12.0).color(theme::FG_MUTED));
+                ui.label(RichText::new("/").size(12.0).color(theme::fg_muted()));
                 let namespace = app.namespace_label().to_string();
                 ghost_select(ui, "ns_select", &namespace, app, |ui, app| {
                     egui::ScrollArea::vertical()
@@ -58,11 +58,22 @@ pub fn header(app: &mut App, ui: &mut Ui) {
                 });
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(
-                        RichText::new(icons::ACCOUNT)
-                            .size(16.0)
-                            .color(theme::FG_MUTED),
-                    );
+                    // settings, where the Vue header had an account avatar: the
+                    // app has no accounts, so the corner holds something real
+                    let gear = ui
+                        .add(
+                            egui::Label::new(
+                                RichText::new(icons::COG)
+                                    .size(16.0)
+                                    .color(theme::fg_muted()),
+                            )
+                            .sense(egui::Sense::click()),
+                        )
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text("Settings");
+                    if gear.clicked() {
+                        app.settings_open = true;
+                    }
                     ui.add_space(4.0);
                     ui.separator();
                     // a confirmation lives here, small and out of the way; a
@@ -79,7 +90,7 @@ pub fn header(app: &mut App, ui: &mut Ui) {
                         } else {
                             text
                         };
-                        ui.label(RichText::new(text).size(12.0).color(theme::OK));
+                        ui.label(RichText::new(text).size(12.0).color(theme::ok()));
                     }
                 });
             });
@@ -100,13 +111,13 @@ pub fn notice_banner(app: &mut App, ui: &mut Ui) {
     egui::Panel::top("notice_banner")
         .frame(
             egui::Frame::new()
-                .fill(theme::alpha(theme::BAD, 0.10))
+                .fill(theme::alpha(theme::bad(), 0.10))
                 .inner_margin(egui::Margin::symmetric(12, 8))
-                .stroke(egui::Stroke::new(1.0, theme::EDGE)),
+                .stroke(egui::Stroke::new(1.0, theme::edge())),
         )
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(icons::ALERT).size(14.0).color(theme::BAD));
+                ui.label(RichText::new(icons::ALERT).size(14.0).color(theme::bad()));
                 ui.add_space(6.0);
                 // leave the buttons their room, and let the sentence wrap
                 let reserved = if notice.fix.is_some() { 200.0 } else { 60.0 };
@@ -189,11 +200,11 @@ fn nav_row_paint(
     }
 
     let color = if selected {
-        theme::ACCENT
+        theme::accent()
     } else if weak {
-        theme::FG_MUTED
+        theme::fg_muted()
     } else {
-        theme::FG_SECONDARY
+        theme::fg_secondary()
     };
 
     let label_x = if let Some(icon) = icon {
@@ -203,9 +214,9 @@ fn nav_row_paint(
             icon,
             egui::FontId::proportional(size + 2.0),
             if selected {
-                theme::ACCENT
+                theme::accent()
             } else {
-                theme::FG_MUTED
+                theme::fg_muted()
             },
         );
         rect.left() + 32.0
@@ -255,7 +266,7 @@ fn section_row_action(
     );
     let mut clicked = false;
     ui.scope_builder(egui::UiBuilder::new().max_rect(button), |ui| {
-        clicked = widgets::icon_button(ui, action, theme::FG_MUTED, theme::FG)
+        clicked = widgets::icon_button(ui, action, theme::fg_muted(), theme::fg())
             .on_hover_text(tooltip)
             .clicked();
     });
@@ -286,14 +297,18 @@ fn section_row_paint(
         egui::Align2::LEFT_CENTER,
         glyph,
         egui::FontId::proportional(13.0),
-        theme::FG_MUTED,
+        theme::fg_muted(),
     );
     ui.painter().text(
         egui::pos2(rect.left() + 32.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
         label.to_uppercase(),
         egui::FontId::proportional(11.0),
-        if hovered { theme::FG } else { theme::FG_MUTED },
+        if hovered {
+            theme::fg()
+        } else {
+            theme::fg_muted()
+        },
     );
 }
 
@@ -307,9 +322,9 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         .default_size(224.0) // Tailwind w-56
         .frame(
             egui::Frame::new()
-                .fill(theme::SURFACE_SECONDARY)
+                .fill(theme::surface_secondary())
                 .inner_margin(egui::Margin::symmetric(8, 8))
-                .stroke(egui::Stroke::new(1.0, theme::EDGE)),
+                .stroke(egui::Stroke::new(1.0, theme::edge())),
         )
         .show(ui, |ui| {
             egui::ScrollArea::vertical()
@@ -402,9 +417,9 @@ fn port_forwards_section(app: &mut App, ui: &mut Ui) {
     for forward in &app.forwards {
         let (rect, response) = widgets::row(ui, 24.0);
         let color = match forward.status {
-            crate::portforward::Status::Active => theme::OK,
-            crate::portforward::Status::Stopped => theme::FG_MUTED,
-            crate::portforward::Status::Error => theme::BAD,
+            crate::portforward::Status::Active => theme::ok(),
+            crate::portforward::Status::Stopped => theme::fg_muted(),
+            crate::portforward::Status::Error => theme::bad(),
         };
         ui.painter()
             .circle_filled(egui::pos2(rect.left() + 22.0, rect.center().y), 3.5, color);
@@ -417,7 +432,7 @@ fn port_forwards_section(app: &mut App, ui: &mut Ui) {
                 forward.local_port
             ),
             egui::FontId::monospace(11.0),
-            theme::FG_SECONDARY,
+            theme::fg_secondary(),
         );
         let id = forward.id.clone();
         response.context_menu(|ui| {
@@ -537,7 +552,7 @@ fn draw_drop_line(ui: &Ui, rows: &[egui::Rect], at: usize) {
         egui::pos2(first.left() + 6.0, y - 1.0),
         egui::pos2(first.right() - 6.0, y + 1.0),
     );
-    ui.painter().rect_filled(line, 0.0, theme::ACCENT);
+    ui.painter().rect_filled(line, 0.0, theme::accent());
 }
 
 /// A borderless "ghost" select, the shape the Vue header uses: small mono text
@@ -560,7 +575,7 @@ fn ghost_select(
                 ui.label(
                     RichText::new(icons::CHEVRON_DOWN)
                         .size(12.0)
-                        .color(theme::FG_MUTED),
+                        .color(theme::fg_muted()),
                 );
             });
         })
@@ -571,7 +586,7 @@ fn ghost_select(
     if response.hovered() {
         ui.painter().set(
             fill,
-            egui::epaint::RectShape::filled(rect, 4.0, theme::SURFACE_HOVER),
+            egui::epaint::RectShape::filled(rect, 4.0, theme::surface_hover()),
         );
     }
     // Vue: bg-surface-elevated, border edge, shadow-lg, viewport py-1
@@ -581,8 +596,8 @@ fn ghost_select(
         .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
         .frame(
             egui::Frame::new()
-                .fill(theme::SURFACE_TERTIARY)
-                .stroke(egui::Stroke::new(1.0, theme::EDGE))
+                .fill(theme::surface_tertiary())
+                .stroke(egui::Stroke::new(1.0, theme::edge()))
                 .corner_radius(0.0)
                 .inner_margin(egui::Margin::symmetric(0, 4)),
         )
@@ -602,7 +617,7 @@ fn menu_item(ui: &mut Ui, label: &str, active: bool) -> bool {
         egui::Align2::LEFT_CENTER,
         label,
         egui::FontId::proportional(13.0),
-        if active { theme::ACCENT } else { theme::FG },
+        if active { theme::accent() } else { theme::fg() },
     );
     if active {
         ui.painter().text(
@@ -610,7 +625,7 @@ fn menu_item(ui: &mut Ui, label: &str, active: bool) -> bool {
             egui::Align2::RIGHT_CENTER,
             icons::CHECK,
             egui::FontId::proportional(13.0),
-            theme::ACCENT,
+            theme::accent(),
         );
     }
     response.clicked()

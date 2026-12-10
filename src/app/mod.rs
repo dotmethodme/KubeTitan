@@ -197,6 +197,8 @@ pub struct App {
     pub query: String,
     /// Ctrl+/ shortcut reference dialog
     pub shortcuts_open: bool,
+    /// The settings dialog (theme choice).
+    pub settings_open: bool,
     /// Ctrl+F: the next frame puts the caret in the view's search box
     pub focus_search: bool,
 
@@ -339,6 +341,7 @@ impl App {
             timeline_task: None,
             query: String::new(),
             shortcuts_open: false,
+            settings_open: false,
             focus_search: false,
             selection: None,
             drawer_tab: DrawerTab::General,
@@ -521,6 +524,9 @@ impl eframe::App for App {
         self.forward_dialog(&ctx);
         self.yaml_apply_dialog(&ctx);
         widgets::shortcuts_dialog(&ctx, &mut self.shortcuts_open);
+        if let Some(theme) = widgets::settings_dialog(&ctx, &mut self.settings_open) {
+            self.set_theme(theme);
+        }
         picker::show(self, &ctx);
         palette::show(self, &ctx);
     }

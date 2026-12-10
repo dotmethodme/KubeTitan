@@ -44,6 +44,10 @@ enum Cmd {
     AllNs,
     /// Switch kubeconfig context
     Ctx(String),
+    /// Open the settings dialog
+    Settings,
+    /// Switch the colour theme
+    Theme(crate::theme::Theme),
 }
 
 fn commands(app: &App, mode: PaletteMode) -> Vec<Cmd> {
@@ -73,6 +77,10 @@ fn commands(app: &App, mode: PaletteMode) -> Vec<Cmd> {
     for context in app.contexts.iter().take(shown) {
         cmds.push(Cmd::Ctx(context.clone()));
     }
+    cmds.push(Cmd::Settings);
+    for theme in crate::theme::Theme::ALL {
+        cmds.push(Cmd::Theme(theme));
+    }
     cmds
 }
 
@@ -82,6 +90,7 @@ fn cmd_icon(cmd: &Cmd) -> char {
         Cmd::Ns(_) => crate::icons::FOLDER,
         Cmd::AllNs => crate::icons::LAYERS,
         Cmd::Ctx(_) => crate::icons::CLOUD_OUTLINE,
+        Cmd::Settings | Cmd::Theme(_) => crate::icons::COG,
     }
 }
 
@@ -93,6 +102,8 @@ fn run(app: &mut App, _ctx: &egui::Context, cmd: &Cmd) {
         Cmd::Ctx(name) => {
             let _ = app.switch_context(name.clone());
         }
+        Cmd::Settings => app.settings_open = true,
+        Cmd::Theme(theme) => app.set_theme(*theme),
     }
 }
 
@@ -102,6 +113,8 @@ fn title_of(cmd: &Cmd) -> String {
         Cmd::Ns(ns) => ns.clone(),
         Cmd::AllNs => "All Namespaces".into(),
         Cmd::Ctx(name) => name.clone(),
+        Cmd::Settings => "Settings".into(),
+        Cmd::Theme(theme) => format!("Theme: {}", theme.name()),
     }
 }
 
@@ -113,6 +126,9 @@ fn subtitle_of(app: &App, cmd: &Cmd) -> String {
         // the Vue palette marks the one you are already on
         Cmd::Ctx(name) if *name == app.context_label() => "Current context".into(),
         Cmd::Ctx(_) => "Switch to context".into(),
+        Cmd::Settings => "Open settings".into(),
+        Cmd::Theme(theme) if *theme == crate::theme::current() => "Current theme".into(),
+        Cmd::Theme(_) => "Switch theme".into(),
     }
 }
 
@@ -199,8 +215,8 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         )
         .frame(
             egui::Frame::new()
-                .fill(theme::SURFACE_SECONDARY)
-                .stroke(egui::Stroke::new(1.0, theme::EDGE))
+                .fill(theme::surface_secondary())
+                .stroke(egui::Stroke::new(1.0, theme::edge()))
                 .inner_margin(egui::Margin::ZERO),
         );
 
@@ -281,14 +297,14 @@ fn search_band(ui: &mut Ui, app: &App, rect: egui::Rect) -> bool {
     let p = ui.painter().clone();
     p.line_segment(
         [rect.left_bottom(), rect.right_bottom()],
-        egui::Stroke::new(1.0, theme::EDGE),
+        egui::Stroke::new(1.0, theme::edge()),
     );
     p.text(
         egui::pos2(rect.left() + 16.0, rect.center().y),
         Align2::LEFT_CENTER,
         crate::icons::MAGNIFY,
         egui::FontId::proportional(16.0),
-        theme::FG_MUTED,
+        theme::fg_muted(),
     );
     let text_pos = egui::pos2(rect.left() + 40.0, rect.center().y);
     let (text, color) = if app.palette_query.is_empty() {
@@ -298,10 +314,10 @@ fn search_band(ui: &mut Ui, app: &App, rect: egui::Rect) -> bool {
                 PaletteMode::Contexts => "Switch context…",
                 PaletteMode::Commands => "Search resources or commands…",
             },
-            theme::FG_MUTED,
+            theme::fg_muted(),
         )
     } else {
-        (app.palette_query.as_str(), theme::FG)
+        (app.palette_query.as_str(), theme::fg())
     };
     let drawn = p.text(
         text_pos,
@@ -322,19 +338,19 @@ fn search_band(ui: &mut Ui, app: &App, rect: egui::Rect) -> bool {
             egui::pos2(caret_x, rect.center().y - 9.0),
             egui::pos2(caret_x, rect.center().y + 9.0),
         ],
-        egui::Stroke::new(1.0, theme::FG),
+        egui::Stroke::new(1.0, theme::fg()),
     );
     let esc_rect = egui::Rect::from_center_size(
         egui::pos2(rect.right() - 34.0, rect.center().y),
         egui::vec2(40.0, 24.0),
     );
-    p.rect_filled(esc_rect, 0.0, theme::SURFACE_TERTIARY);
+    p.rect_filled(esc_rect, 0.0, theme::surface_tertiary());
     p.text(
         esc_rect.center(),
         Align2::CENTER_CENTER,
         "ESC",
         egui::FontId::proportional(11.0),
-        theme::FG_MUTED,
+        theme::fg_muted(),
     );
     ui.interact(esc_rect, ui.id().with("palette-esc"), egui::Sense::click())
         .clicked()
@@ -356,7 +372,7 @@ fn result_rows(
             Align2::CENTER_CENTER,
             "No commands found",
             egui::FontId::proportional(13.0),
-            theme::FG_MUTED,
+            theme::fg_muted(),
         );
         return false;
     }
@@ -380,7 +396,7 @@ fn result_rows(
         );
         // the palette highlights its cursor exactly like hover (Vue does the same)
         if selected || resp.hovered() {
-            p.rect_filled(row_rect, 0.0, theme::SURFACE_HOVER);
+            p.rect_filled(row_rect, 0.0, theme::surface_hover());
         }
         p.text(
             egui::pos2(row_rect.left() + 16.0, row_rect.center().y),
@@ -388,9 +404,9 @@ fn result_rows(
             cmd_icon(&matches[idx]),
             egui::FontId::proportional(16.0),
             if selected {
-                theme::ACCENT
+                theme::accent()
             } else {
-                theme::FG_MUTED
+                theme::fg_muted()
             },
         );
         p.text(
@@ -399,9 +415,9 @@ fn result_rows(
             title_of(&matches[idx]),
             egui::FontId::proportional(14.0),
             if selected {
-                theme::FG
+                theme::fg()
             } else {
-                theme::FG_SECONDARY
+                theme::fg_secondary()
             },
         );
         p.text(
@@ -409,7 +425,7 @@ fn result_rows(
             Align2::LEFT_BOTTOM,
             subtitle_of(app, &matches[idx]),
             egui::FontId::proportional(12.0),
-            theme::FG_MUTED,
+            theme::fg_muted(),
         );
         if selected {
             p.text(
@@ -417,7 +433,7 @@ fn result_rows(
                 Align2::RIGHT_CENTER,
                 crate::icons::KEYBOARD_RETURN,
                 egui::FontId::proportional(15.0),
-                theme::FG_MUTED,
+                theme::fg_muted(),
             );
         }
         if resp.clicked() {
@@ -433,14 +449,14 @@ fn result_rows(
 fn footer_band(p: &egui::Painter, rect: egui::Rect) {
     p.line_segment(
         [rect.left_top(), rect.right_top()],
-        egui::Stroke::new(1.0, theme::EDGE),
+        egui::Stroke::new(1.0, theme::edge()),
     );
     p.text(
         egui::pos2(rect.left() + 16.0, rect.center().y),
         Align2::LEFT_CENTER,
         "up/down navigate   enter select   esc close",
         egui::FontId::proportional(11.0),
-        theme::FG_MUTED,
+        theme::fg_muted(),
     );
 }
 

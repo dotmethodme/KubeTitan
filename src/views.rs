@@ -26,11 +26,15 @@ pub fn events_section(
     ui.label(
         RichText::new(title.to_uppercase())
             .size(10.5)
-            .color(theme::FG_MUTED),
+            .color(theme::fg_muted()),
     );
     ui.add_space(4.0);
     if events.is_empty() {
-        ui.label(RichText::new("No events").size(12.0).color(theme::FG_MUTED));
+        ui.label(
+            RichText::new("No events")
+                .size(12.0)
+                .color(theme::fg_muted()),
+        );
         return;
     }
     for ev in events {
@@ -40,9 +44,9 @@ pub fn events_section(
             let p = ui.painter();
             let msg_left = if show_badge {
                 let (text, color) = if ev.warning {
-                    ("Warning", theme::BAD)
+                    ("Warning", theme::bad())
                 } else {
-                    ("Normal", theme::FG_MUTED)
+                    ("Normal", theme::fg_muted())
                 };
                 let badge = egui::Rect::from_min_size(
                     egui::pos2(rect.left() + 8.0, rect.center().y - 8.0),
@@ -65,14 +69,18 @@ pub fn events_section(
                     egui::Align2::LEFT_CENTER,
                     &ev.reason,
                     egui::FontId::monospace(11.5),
-                    theme::FG,
+                    theme::fg(),
                 );
                 rect.left() + 202.0
             } else {
                 p.circle_filled(
                     egui::pos2(rect.left() + 8.0, rect.center().y),
                     3.5,
-                    if ev.warning { theme::BAD } else { theme::OK },
+                    if ev.warning {
+                        theme::bad()
+                    } else {
+                        theme::ok()
+                    },
                 );
                 let reason_rect = egui::Rect::from_min_max(
                     egui::pos2(rect.left() + 20.0, rect.top()),
@@ -83,7 +91,7 @@ pub fn events_section(
                     egui::Align2::LEFT_CENTER,
                     &ev.reason,
                     egui::FontId::monospace(12.0),
-                    theme::FG,
+                    theme::fg(),
                 );
                 if show_object {
                     let obj_rect = egui::Rect::from_min_max(
@@ -95,7 +103,7 @@ pub fn events_section(
                         egui::Align2::LEFT_CENTER,
                         format!("{}/{}", ev.object_kind, ev.object_name),
                         egui::FontId::proportional(12.0),
-                        theme::FG_SECONDARY,
+                        theme::fg_secondary(),
                     );
                 }
                 if show_object {
@@ -113,14 +121,14 @@ pub fn events_section(
                 egui::Align2::LEFT_CENTER,
                 &ev.message,
                 egui::FontId::proportional(12.0),
-                theme::FG_MUTED,
+                theme::fg_muted(),
             );
             p.text(
                 egui::pos2(rect.right() - 10.0, rect.center().y),
                 egui::Align2::RIGHT_CENTER,
                 crate::kinds::human_age(ev.at),
                 egui::FontId::monospace(11.0),
-                theme::FG_MUTED,
+                theme::fg_muted(),
             );
         }
         ui.add_space(2.0);
@@ -129,7 +137,7 @@ pub fn events_section(
 
 fn panel_frame() -> egui::Frame {
     egui::Frame::new()
-        .fill(theme::SURFACE)
+        .fill(theme::surface())
         .inner_margin(egui::Margin::symmetric(16, 12))
 }
 
@@ -165,7 +173,7 @@ pub fn port_forwards(app: &mut App, ui: &mut Ui) {
     let mut copied: Option<String> = None;
     panel_frame().show(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Port Forwards").size(18.0).color(theme::FG));
+            ui.label(RichText::new("Port Forwards").size(18.0).color(theme::fg()));
             ui.label(
                 RichText::new(format!(
                     "{} of {} connected",
@@ -176,7 +184,7 @@ pub fn port_forwards(app: &mut App, ui: &mut Ui) {
                     app.forwards.len()
                 ))
                 .size(12.0)
-                .color(theme::FG_MUTED),
+                .color(theme::fg_muted()),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // The same secondary button the rest of the app uses, plus the
@@ -204,7 +212,7 @@ pub fn port_forwards(app: &mut App, ui: &mut Ui) {
                      \u{201c}Forward port\u{2026}\u{201d}, or start one here.",
                 )
                 .size(12.5)
-                .color(theme::FG_MUTED),
+                .color(theme::fg_muted()),
             );
             return;
         }
@@ -220,13 +228,13 @@ pub fn port_forwards(app: &mut App, ui: &mut Ui) {
                     egui::Align2::LEFT_CENTER,
                     *title,
                     egui::FontId::proportional(11.0),
-                    theme::FG_MUTED,
+                    theme::fg_muted(),
                 );
                 x += size;
             }
             ui.painter().line_segment(
                 [rect.left_bottom(), rect.right_bottom()],
-                egui::Stroke::new(1.0, theme::EDGE),
+                egui::Stroke::new(1.0, theme::edge()),
             );
         }
 
@@ -235,9 +243,9 @@ pub fn port_forwards(app: &mut App, ui: &mut Ui) {
             let (rect, response) =
                 ui.allocate_exact_size(egui::vec2(width, 30.0), egui::Sense::click());
             let status_color = match forward.status {
-                crate::portforward::Status::Active => theme::OK,
-                crate::portforward::Status::Stopped => theme::FG_MUTED,
-                crate::portforward::Status::Error => theme::BAD,
+                crate::portforward::Status::Active => theme::ok(),
+                crate::portforward::Status::Stopped => theme::fg_muted(),
+                crate::portforward::Status::Error => theme::bad(),
             };
             ui.painter().circle_filled(
                 egui::pos2(rect.left() + 10.0, rect.center().y),
@@ -247,9 +255,9 @@ pub fn port_forwards(app: &mut App, ui: &mut Ui) {
 
             // one shape for the header and the rows: the columns cannot drift
             let cells = [
-                (forward.name.clone(), theme::FG),
-                (forward.target.label().to_string(), theme::FG_SECONDARY),
-                (forward.namespace.clone(), theme::FG_SECONDARY),
+                (forward.name.clone(), theme::fg()),
+                (forward.target.label().to_string(), theme::fg_secondary()),
+                (forward.namespace.clone(), theme::fg_secondary()),
                 (
                     // a service resolves to a pod port of its own: showing both
                     // is how the row says which number it actually opened
@@ -258,9 +266,9 @@ pub fn port_forwards(app: &mut App, ui: &mut Ui) {
                     } else {
                         format!("{} \u{2192} {}", forward.remote_port, forward.target_port)
                     },
-                    theme::FG_SECONDARY,
+                    theme::fg_secondary(),
                 ),
-                (format!("127.0.0.1:{}", forward.local_port), theme::FG),
+                (format!("127.0.0.1:{}", forward.local_port), theme::fg()),
                 (forward.status.label().to_string(), status_color),
             ];
             let mut x = rect.left() + 26.0;
@@ -352,14 +360,14 @@ fn not_ported(ui: &mut Ui, what: &str) {
                 egui::Align2::CENTER_CENTER,
                 crate::icons::HOURGLASS,
                 egui::FontId::proportional(32.0),
-                theme::FG_MUTED,
+                theme::fg_muted(),
             );
             ui.painter().text(
                 egui::pos2(rect.center().x, rect.top() + 106.0),
                 egui::Align2::CENTER_CENTER,
                 format!("{what} is not ported yet"),
                 egui::FontId::proportional(13.0),
-                theme::FG_MUTED,
+                theme::fg_muted(),
             );
         });
 }
@@ -386,7 +394,7 @@ fn dashboard(app: &mut App, ui: &mut Ui) {
                             app.namespaces.len()
                         ))
                         .size(12.0)
-                        .color(theme::FG_MUTED),
+                        .color(theme::fg_muted()),
                     );
                     ui.add_space(14.0);
                     for (label, value, icon) in counts {
@@ -394,27 +402,27 @@ fn dashboard(app: &mut App, ui: &mut Ui) {
                         let (rect, _) =
                             ui.allocate_exact_size(egui::vec2(width, 44.0), egui::Sense::hover());
                         ui.painter()
-                            .rect_filled(rect, 0.0, theme::SURFACE_SECONDARY);
+                            .rect_filled(rect, 0.0, theme::surface_secondary());
                         ui.painter().text(
                             egui::pos2(rect.left() + 14.0, rect.center().y),
                             egui::Align2::LEFT_CENTER,
                             icon,
                             egui::FontId::proportional(16.0),
-                            theme::FG_MUTED,
+                            theme::fg_muted(),
                         );
                         ui.painter().text(
                             egui::pos2(rect.left() + 44.0, rect.center().y),
                             egui::Align2::LEFT_CENTER,
                             label,
                             egui::FontId::proportional(13.0),
-                            theme::FG_SECONDARY,
+                            theme::fg_secondary(),
                         );
                         ui.painter().text(
                             egui::pos2(rect.right() - 14.0, rect.center().y),
                             egui::Align2::RIGHT_CENTER,
                             value,
                             egui::FontId::monospace(13.0),
-                            theme::FG,
+                            theme::fg(),
                         );
                         ui.add_space(6.0);
                     }
@@ -439,7 +447,7 @@ fn apps_section(app: &mut App, ui: &mut Ui) {
     ui.label(
         RichText::new(format!("{}  APPLICATIONS", crate::icons::APPS))
             .size(10.5)
-            .color(theme::FG_MUTED),
+            .color(theme::fg_muted()),
     );
     ui.add_space(8.0);
 
@@ -481,9 +489,9 @@ fn apps_section(app: &mut App, ui: &mut Ui) {
 /// One application card: a health dot, the name, its kind and ready/desired.
 fn app_card(ui: &Ui, rect: egui::Rect, row: &cluster::AppRow, hovered: bool) {
     let (fill, edge) = if hovered {
-        (theme::SURFACE_HOVER, theme::EDGE_HOVER)
+        (theme::surface_hover(), theme::edge_hover())
     } else {
-        (theme::SURFACE_SECONDARY, theme::EDGE)
+        (theme::surface_secondary(), theme::edge())
     };
     let painter = ui.painter();
     painter.rect_filled(rect, 0.0, fill);
@@ -495,9 +503,9 @@ fn app_card(ui: &Ui, rect: egui::Rect, row: &cluster::AppRow, hovered: bool) {
     );
 
     let color = match row.status() {
-        cluster::AppStatus::Healthy => theme::OK,
-        cluster::AppStatus::Degraded => theme::WARN,
-        cluster::AppStatus::Unavailable => theme::BAD,
+        cluster::AppStatus::Healthy => theme::ok(),
+        cluster::AppStatus::Degraded => theme::warn(),
+        cluster::AppStatus::Unavailable => theme::bad(),
     };
     // Vue draws an 8px square with a coloured box-shadow; fading rings stand in
     let dot = egui::pos2(rect.left() + 20.0, rect.center().y);
@@ -526,21 +534,21 @@ fn app_card(ui: &Ui, rect: egui::Rect, row: &cluster::AppRow, hovered: bool) {
         egui::Align2::LEFT_CENTER,
         &row.name,
         egui::FontId::monospace(13.0),
-        theme::FG,
+        theme::fg(),
     );
     painter.text(
         egui::pos2(left, rect.bottom() - 22.0),
         egui::Align2::LEFT_CENTER,
         capitalised(row.kind),
         egui::FontId::proportional(12.0),
-        theme::FG_MUTED,
+        theme::fg_muted(),
     );
     painter.text(
         egui::pos2(right, rect.bottom() - 22.0),
         egui::Align2::RIGHT_CENTER,
         format!("{}/{}", row.ready, row.desired),
         egui::FontId::monospace(12.0),
-        theme::FG_MUTED,
+        theme::fg_muted(),
     );
 }
 

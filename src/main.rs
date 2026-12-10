@@ -75,6 +75,7 @@ fn main() -> Result<()> {
                 .map_err(anyhow::Error::msg)?
         }
     };
+    let theme = settings.theme;
     let (tx, rx) = mpsc::channel();
 
     if control {
@@ -100,7 +101,7 @@ fn main() -> Result<()> {
         "KubeTitan",
         options,
         Box::new(move |cc| {
-            theme::install(&cc.egui_ctx);
+            theme::install(&cc.egui_ctx, theme);
             icons::install(&cc.egui_ctx);
             Ok(Box::new(App::new(
                 rt,

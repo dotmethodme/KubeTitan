@@ -36,13 +36,13 @@ pub fn page_header(
     child.horizontal(|ui| {
         ui.vertical(|ui| {
             ui.add_space(2.0);
-            ui.label(RichText::new(title).size(16.0).strong().color(theme::FG));
+            ui.label(RichText::new(title).size(16.0).strong().color(theme::fg()));
             let sub = if !query.is_empty() {
                 format!("{filtered} of {total} match \u{201c}{query}\u{201d}")
             } else {
                 subtitle.to_string()
             };
-            ui.label(RichText::new(sub).size(12.0).color(theme::FG_MUTED));
+            ui.label(RichText::new(sub).size(12.0).color(theme::fg_muted()));
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if secondary_button(ui, crate::icons::REFRESH, "Refresh").clicked() {
@@ -61,7 +61,7 @@ pub fn page_header(
 pub fn sparkline(ui: &mut Ui, points: &[(i64, f64)], size: Vec2) -> Rect {
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let painter = ui.painter();
-    painter.rect_filled(rect, 0.0, theme::SURFACE_TERTIARY);
+    painter.rect_filled(rect, 0.0, theme::surface_tertiary());
     if points.len() < 2 {
         return rect;
     }
@@ -90,10 +90,10 @@ pub fn sparkline(ui: &mut Ui, points: &[(i64, f64)], size: Vec2) -> Rect {
     painter.add(egui::Shape::Path(egui::epaint::PathShape {
         points: area,
         closed: true,
-        fill: theme::ACCENT.gamma_multiply(0.18),
+        fill: theme::accent().gamma_multiply(0.18),
         stroke: egui::epaint::PathStroke::NONE,
     }));
-    painter.add(egui::Shape::line(line, Stroke::new(1.5, theme::ACCENT)));
+    painter.add(egui::Shape::line(line, Stroke::new(1.5, theme::accent())));
     rect
 }
 
@@ -155,15 +155,15 @@ pub fn yaml_diff(ui: &mut Ui, before: &str, after: &str) {
 
     for line in text.lines() {
         let color = if line.starts_with("+++") || line.starts_with("---") {
-            theme::FG_MUTED
+            theme::fg_muted()
         } else if line.starts_with('+') {
-            theme::OK
+            theme::ok()
         } else if line.starts_with('-') {
-            theme::BAD
+            theme::bad()
         } else if line.starts_with("@@") {
-            theme::ACCENT
+            theme::accent()
         } else {
-            theme::FG_SECONDARY
+            theme::fg_secondary()
         };
         ui.label(RichText::new(line).monospace().size(11.5).color(color));
     }
@@ -212,8 +212,8 @@ pub fn shortcuts_dialog(ctx: &egui::Context, open: &mut bool) {
         .backdrop_color(Color32::from_black_alpha(140))
         .frame(
             egui::Frame::new()
-                .fill(theme::SURFACE_SECONDARY)
-                .stroke(Stroke::new(1.0, theme::EDGE))
+                .fill(theme::surface_secondary())
+                .stroke(Stroke::new(1.0, theme::edge()))
                 .corner_radius(0.0)
                 .inner_margin(egui::Margin::same(16)),
         )
@@ -223,33 +223,34 @@ pub fn shortcuts_dialog(ctx: &egui::Context, open: &mut bool) {
                 RichText::new("Keyboard Shortcuts")
                     .size(15.0)
                     .strong()
-                    .color(theme::FG),
+                    .color(theme::fg()),
             );
             ui.add_space(12.0);
             for (group, rows) in GROUPS {
                 ui.label(
                     RichText::new(group.to_uppercase())
                         .size(10.5)
-                        .color(theme::FG_MUTED),
+                        .color(theme::fg_muted()),
                 );
                 ui.add_space(5.0);
                 for (keys, description) in *rows {
                     ui.horizontal(|ui| {
                         let (rect, _) =
                             ui.allocate_exact_size(Vec2::new(84.0, 20.0), Sense::hover());
-                        ui.painter().rect_filled(rect, 0.0, theme::SURFACE_TERTIARY);
+                        ui.painter()
+                            .rect_filled(rect, 0.0, theme::surface_tertiary());
                         ui.painter().text(
                             rect.center(),
                             Align2::CENTER_CENTER,
                             *keys,
                             FontId::monospace(11.5),
-                            theme::FG,
+                            theme::fg(),
                         );
                         ui.add_space(6.0);
                         ui.label(
                             RichText::new(*description)
                                 .size(12.5)
-                                .color(theme::FG_SECONDARY),
+                                .color(theme::fg_secondary()),
                         );
                     });
                     ui.add_space(3.0);
@@ -266,6 +267,137 @@ pub fn shortcuts_dialog(ctx: &egui::Context, open: &mut bool) {
         });
 }
 
+/// The settings dialog. For now it holds one setting, the colour theme. Each
+/// theme is a row with a strip of its own colours; clicking one returns it, and
+/// the caller applies it, so the dialog redraws in the theme just picked.
+pub fn settings_dialog(ctx: &egui::Context, open: &mut bool) -> Option<theme::Theme> {
+    if !*open {
+        return None;
+    }
+    let mut picked = None;
+    egui::Modal::new(egui::Id::new("settings-dialog"))
+        .backdrop_color(Color32::from_black_alpha(140))
+        .frame(
+            egui::Frame::new()
+                .fill(theme::surface_secondary())
+                .stroke(Stroke::new(1.0, theme::edge()))
+                .corner_radius(0.0)
+                .inner_margin(egui::Margin::same(16)),
+        )
+        .show(ctx, |ui| {
+            ui.set_width(430.0);
+            ui.label(
+                RichText::new("Settings")
+                    .size(15.0)
+                    .strong()
+                    .color(theme::fg()),
+            );
+            ui.add_space(12.0);
+            ui.label(RichText::new("THEME").size(10.5).color(theme::fg_muted()));
+            ui.add_space(6.0);
+            let current = theme::current();
+            for choice in theme::Theme::ALL {
+                if theme_row(ui, choice, choice == current).clicked() {
+                    picked = Some(choice);
+                }
+                ui.add_space(6.0);
+            }
+            ui.add_space(6.0);
+            ui.separator();
+            ui.add_space(6.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if secondary_button(ui, '\0', "Close").clicked() {
+                    *open = false;
+                }
+            });
+        });
+    picked
+}
+
+/// One theme in the settings dialog: a square marker, the name and a line of
+/// description, and a strip of the theme's own colours.
+fn theme_row(ui: &mut Ui, choice: theme::Theme, selected: bool) -> egui::Response {
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 56.0), Sense::click());
+    let painter = ui.painter();
+    let fill = if selected || response.hovered() {
+        theme::surface_tertiary()
+    } else {
+        theme::surface_secondary()
+    };
+    painter.rect_filled(rect, 0.0, fill);
+    let stroke = if selected {
+        theme::accent()
+    } else {
+        theme::edge()
+    };
+    painter.rect_stroke(
+        rect,
+        0.0,
+        Stroke::new(1.0, stroke),
+        egui::StrokeKind::Inside,
+    );
+
+    // the marker: filled with the accent when chosen, as on kubetitan.com
+    let marker = Rect::from_center_size(
+        egui::pos2(rect.left() + 18.0, rect.center().y),
+        Vec2::splat(10.0),
+    );
+    if selected {
+        painter.rect_filled(marker, 0.0, theme::accent());
+    }
+    painter.rect_stroke(
+        marker,
+        0.0,
+        Stroke::new(1.0, theme::fg_muted()),
+        egui::StrokeKind::Inside,
+    );
+
+    let text_x = rect.left() + 34.0;
+    painter.text(
+        egui::pos2(text_x, rect.top() + 11.0),
+        Align2::LEFT_TOP,
+        choice.name(),
+        FontId::proportional(13.5),
+        theme::fg(),
+    );
+    painter.text(
+        egui::pos2(text_x, rect.top() + 30.0),
+        Align2::LEFT_TOP,
+        choice.description(),
+        FontId::proportional(11.5),
+        theme::fg_muted(),
+    );
+
+    // the theme's own colours, whatever theme is drawing the dialog
+    let p = choice.palette();
+    let swatches = [p.surface, p.surface_secondary, p.fg, p.accent, p.ok];
+    let size = 12.0;
+    let mut x = rect.right() - 12.0 - size * swatches.len() as f32;
+    for color in swatches {
+        let swatch = Rect::from_min_size(
+            egui::pos2(x, rect.center().y - size / 2.0),
+            Vec2::splat(size),
+        );
+        painter.rect_filled(swatch, 0.0, color);
+        x += size;
+    }
+    let strip = Rect::from_min_size(
+        egui::pos2(
+            rect.right() - 12.0 - size * swatches.len() as f32,
+            rect.center().y - size / 2.0,
+        ),
+        Vec2::new(size * swatches.len() as f32, size),
+    );
+    painter.rect_stroke(
+        strip,
+        0.0,
+        Stroke::new(1.0, theme::edge()),
+        egui::StrokeKind::Outside,
+    );
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 /// Rounded search box with the mdi magnify glyph, matching the app's inputs.
 /// Returns the edited value; the caller stores it.
 /// Vue's search input. `focus` lets a shortcut (Ctrl+F) put the caret in it.
@@ -274,11 +406,12 @@ pub fn search_field(ui: &mut Ui, query: &str, focus: bool) -> String {
     let height = 30.0;
     let width = 260.0;
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
-    ui.painter().rect_filled(rect, 0.0, theme::SURFACE_TERTIARY);
+    ui.painter()
+        .rect_filled(rect, 0.0, theme::surface_tertiary());
     ui.painter().rect_stroke(
         rect,
         0.0,
-        Stroke::new(1.0, theme::EDGE),
+        Stroke::new(1.0, theme::edge()),
         egui::StrokeKind::Inside,
     );
     let icon_rect = Rect::from_min_size(rect.min + Vec2::new(8.0, 0.0), Vec2::new(18.0, height));
@@ -287,7 +420,7 @@ pub fn search_field(ui: &mut Ui, query: &str, focus: bool) -> String {
         Align2::CENTER_CENTER,
         crate::icons::MAGNIFY,
         FontId::proportional(14.0),
-        theme::FG_MUTED,
+        theme::fg_muted(),
     );
     let field_rect = Rect::from_min_max(
         rect.min + Vec2::new(28.0, 4.0),
@@ -314,7 +447,7 @@ fn filled_button(ui: &mut Ui, label: &str, fill: Color32) -> egui::Response {
     let galley = ui.painter().layout_no_wrap(
         label.to_string(),
         FontId::proportional(12.0),
-        theme::SURFACE,
+        theme::surface(),
     );
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(galley.size().x + 20.0, 24.0), Sense::click());
@@ -324,19 +457,22 @@ fn filled_button(ui: &mut Ui, label: &str, fill: Color32) -> egui::Response {
         fill
     };
     ui.painter().rect_filled(rect, 0.0, fill);
-    ui.painter()
-        .galley(rect.center() - galley.size() / 2.0, galley, theme::SURFACE);
+    ui.painter().galley(
+        rect.center() - galley.size() / 2.0,
+        galley,
+        theme::surface(),
+    );
     response
 }
 
 /// Accent-filled button — a view's or dialog's primary action.
 pub fn primary_button(ui: &mut Ui, label: &str) -> egui::Response {
-    filled_button(ui, label, theme::ACCENT)
+    filled_button(ui, label, theme::accent())
 }
 
 /// Danger-filled button — a destructive confirmation.
 pub fn danger_button(ui: &mut Ui, label: &str) -> egui::Response {
-    filled_button(ui, label, theme::BAD)
+    filled_button(ui, label, theme::bad())
 }
 
 pub fn secondary_button(ui: &mut Ui, icon: char, label: &str) -> egui::Response {
@@ -344,8 +480,8 @@ pub fn secondary_button(ui: &mut Ui, icon: char, label: &str) -> egui::Response 
         ui,
         icon,
         label,
-        theme::SURFACE_SECONDARY,
-        theme::FG_SECONDARY,
+        theme::surface_secondary(),
+        theme::fg_secondary(),
         1.0,
     )
 }
@@ -372,7 +508,7 @@ fn button(
     let size = Vec2::new(galley.size().x + 24.0, 30.0);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let fill = if resp.hovered() {
-        theme::SURFACE_HOVER
+        theme::surface_hover()
     } else {
         fill
     };
@@ -384,9 +520,9 @@ fn button(
             Stroke::new(
                 stroke_w,
                 if resp.hovered() {
-                    theme::EDGE_HOVER
+                    theme::edge_hover()
                 } else {
-                    theme::EDGE
+                    theme::edge()
                 },
             ),
             egui::StrokeKind::Inside,
@@ -408,7 +544,7 @@ pub fn checkbox(ui: &mut Ui, checked: &mut bool, label: &str) -> egui::Response 
     let font = FontId::proportional(11.0);
     let galley = ui
         .painter()
-        .layout_no_wrap(label.to_owned(), font.clone(), theme::FG_MUTED);
+        .layout_no_wrap(label.to_owned(), font.clone(), theme::fg_muted());
     let (rect, response) = ui.allocate_exact_size(
         Vec2::new(BOX + GAP + galley.size().x, BOX.max(galley.size().y)),
         Sense::click(),
@@ -423,17 +559,17 @@ pub fn checkbox(ui: &mut Ui, checked: &mut bool, label: &str) -> egui::Response 
     );
     let hovered = response.hovered();
     let edge = match (*checked, hovered) {
-        (true, _) => theme::ACCENT,
-        (false, true) => theme::EDGE_HOVER,
-        (false, false) => theme::EDGE,
+        (true, _) => theme::accent(),
+        (false, true) => theme::edge_hover(),
+        (false, false) => theme::edge(),
     };
     ui.painter().rect_filled(
         box_rect,
         0.0,
         if *checked {
-            theme::ACCENT
+            theme::accent()
         } else {
-            theme::SURFACE
+            theme::surface()
         },
     );
     ui.painter().rect_stroke(
@@ -448,7 +584,7 @@ pub fn checkbox(ui: &mut Ui, checked: &mut bool, label: &str) -> egui::Response 
             Align2::CENTER_CENTER,
             crate::icons::CHECK,
             FontId::proportional(11.0),
-            theme::SURFACE,
+            theme::surface(),
         );
     }
     ui.painter().text(
@@ -456,7 +592,7 @@ pub fn checkbox(ui: &mut Ui, checked: &mut bool, label: &str) -> egui::Response 
         Align2::LEFT_CENTER,
         label,
         font,
-        theme::FG_MUTED,
+        theme::fg_muted(),
     );
     response
 }
@@ -472,23 +608,23 @@ pub fn select(ui: &mut Ui, current: &str, options: &[String]) -> Option<String> 
     let font = FontId::proportional(11.5);
     let galley = ui
         .painter()
-        .layout_no_wrap(current.to_owned(), font.clone(), theme::FG);
+        .layout_no_wrap(current.to_owned(), font.clone(), theme::fg());
     let (rect, response) = ui.allocate_exact_size(
         Vec2::new((galley.size().x + 34.0).max(72.0), HEIGHT),
         Sense::click(),
     );
     let hovered = response.hovered();
     ui.painter()
-        .rect_filled(rect, 0.0, theme::SURFACE_SECONDARY);
+        .rect_filled(rect, 0.0, theme::surface_secondary());
     ui.painter().rect_stroke(
         rect,
         0.0,
         egui::Stroke::new(
             1.0,
             if hovered {
-                theme::EDGE_HOVER
+                theme::edge_hover()
             } else {
-                theme::EDGE
+                theme::edge()
             },
         ),
         egui::StrokeKind::Inside,
@@ -498,14 +634,14 @@ pub fn select(ui: &mut Ui, current: &str, options: &[String]) -> Option<String> 
         Align2::LEFT_CENTER,
         current,
         font,
-        theme::FG,
+        theme::fg(),
     );
     ui.painter().text(
         egui::pos2(rect.right() - 10.0, rect.center().y),
         Align2::CENTER_CENTER,
         crate::icons::CHEVRON_DOWN,
         FontId::proportional(12.0),
-        theme::FG_MUTED,
+        theme::fg_muted(),
     );
 
     let mut chosen = None;
@@ -525,7 +661,7 @@ pub fn select(ui: &mut Ui, current: &str, options: &[String]) -> Option<String> 
 pub fn icon_button(ui: &mut Ui, icon: char, color: Color32, hover: Color32) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
     if resp.hovered() {
-        ui.painter().rect_filled(rect, 0.0, theme::SURFACE_HOVER);
+        ui.painter().rect_filled(rect, 0.0, theme::surface_hover());
     }
     // the glyph itself changes colour on hover, as the Vue's ghost buttons do
     let tint = if resp.hovered() { hover } else { color };
@@ -589,9 +725,9 @@ pub fn row_fill(
     rest: Option<egui::Color32>,
 ) -> Option<egui::Color32> {
     if selected {
-        Some(theme::ACCENT_MUTED)
+        Some(theme::accent_muted())
     } else if hovered {
-        Some(theme::SURFACE_HOVER)
+        Some(theme::surface_hover())
     } else {
         rest
     }
@@ -638,7 +774,7 @@ pub fn table(
                 let is_selected = selected == Some(row.key.as_str());
                 // Vue's `table tbody tr:nth-child(even)` striping: with the
                 // header out of the list, the first data row is the odd one
-                let stripe = (index % 2 == 1).then_some(theme::STRIPE);
+                let stripe = (index % 2 == 1).then_some(theme::stripe());
                 if let Some(fill) = row_fill(is_selected, resp.hovered(), stripe) {
                     ui.painter().rect_filled(row_rect, 0.0, fill);
                 }
@@ -675,9 +811,9 @@ pub fn table(
                                 other => other.label().to_string(),
                             };
                             let color = if action.destructive() {
-                                theme::BAD
+                                theme::bad()
                             } else {
-                                theme::FG_SECONDARY
+                                theme::fg_secondary()
                             };
                             let text = format!("{}   {label}", action.icon());
                             if ui
@@ -711,7 +847,7 @@ fn paint_header(ui: &mut Ui, kind: &Kind, width: f32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, ROW_H), Sense::hover());
     ui.painter().line_segment(
         [rect.left_bottom(), rect.right_bottom()],
-        Stroke::new(1.0, theme::EDGE),
+        Stroke::new(1.0, theme::edge()),
     );
     let mut x = rect.left();
     for (idx, col) in kind.columns.iter().enumerate() {
@@ -722,13 +858,13 @@ fn paint_header(ui: &mut Ui, kind: &Kind, width: f32) {
             cell,
             &Cell {
                 text: col.title.to_owned(),
-                color: Some(theme::FG_MUTED),
+                color: Some(theme::fg_muted()),
                 mono: false,
                 ..Default::default()
             },
             11.0,
             col.numeric,
-            theme::FG_MUTED,
+            theme::fg_muted(),
         );
         x += w;
     }
@@ -782,9 +918,9 @@ fn paint_cell(ui: &mut Ui, rect: Rect, cell: &Cell, numeric: bool, selected: boo
     }
 
     let color = if selected {
-        theme::FG
+        theme::fg()
     } else {
-        theme::FG_SECONDARY
+        theme::fg_secondary()
     };
     // A plain text cell gets its padding inside `paint_cell_text`, exactly as
     // the header label above it does; passing the already-padded `content`
@@ -845,14 +981,14 @@ pub fn empty_state(ui: &mut Ui, icon: char, text: &str) {
         Align2::CENTER_CENTER,
         icon,
         FontId::proportional(34.0),
-        theme::FG_MUTED,
+        theme::fg_muted(),
     );
     ui.painter().text(
         egui::pos2(rect.center().x, rect.top() + 108.0),
         Align2::CENTER_CENTER,
         text,
         FontId::proportional(13.0),
-        theme::FG_MUTED,
+        theme::fg_muted(),
     );
 }
 
@@ -864,7 +1000,7 @@ pub fn skeleton(ui: &mut Ui) {
         ui.painter().rect_filled(
             Rect::from_min_size(rect.min, Vec2::new(width, 40.0)),
             0.0,
-            theme::SURFACE_TERTIARY,
+            theme::surface_tertiary(),
         );
         ui.add_space(8.0);
     }
@@ -881,7 +1017,7 @@ pub fn tabs(ui: &mut Ui, labels: &[(String, Option<String>)], active: usize) -> 
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 34.0), Sense::hover());
     ui.painter().line_segment(
         [rect.left_bottom(), rect.right_bottom()],
-        Stroke::new(1.0, theme::EDGE),
+        Stroke::new(1.0, theme::edge()),
     );
     // the strip lines up with the header's title and the content's own padding
     let mut x = rect.left() + 16.0;
@@ -892,9 +1028,9 @@ pub fn tabs(ui: &mut Ui, labels: &[(String, Option<String>)], active: usize) -> 
         };
         let is_active = idx == active;
         let color = if is_active {
-            theme::FG
+            theme::fg()
         } else {
-            theme::FG_MUTED
+            theme::fg_muted()
         };
         let galley = ui
             .painter()
@@ -904,7 +1040,7 @@ pub fn tabs(ui: &mut Ui, labels: &[(String, Option<String>)], active: usize) -> 
         let resp = ui.interact(tab_rect, ui.id().with(("tab", idx)), Sense::click());
         if resp.hovered() && !is_active {
             ui.painter()
-                .rect_filled(tab_rect, 0.0, theme::SURFACE_HOVER);
+                .rect_filled(tab_rect, 0.0, theme::surface_hover());
         }
         ui.painter().galley(
             egui::pos2(
@@ -920,7 +1056,7 @@ pub fn tabs(ui: &mut Ui, labels: &[(String, Option<String>)], active: usize) -> 
                     egui::pos2(tab_rect.left(), rect.bottom() - 1.0),
                     egui::pos2(tab_rect.right(), rect.bottom() - 1.0),
                 ],
-                Stroke::new(2.0, theme::ACCENT),
+                Stroke::new(2.0, theme::accent()),
             );
         }
         if resp.clicked() {
@@ -970,8 +1106,8 @@ pub fn yaml_apply_dialog(
         .backdrop_color(Color32::from_black_alpha(140))
         .frame(
             egui::Frame::new()
-                .fill(theme::SURFACE_SECONDARY)
-                .stroke(Stroke::new(1.0, theme::EDGE))
+                .fill(theme::surface_secondary())
+                .stroke(Stroke::new(1.0, theme::edge()))
                 .corner_radius(0.0)
                 .inner_margin(egui::Margin::same(16)),
         )
@@ -981,17 +1117,17 @@ pub fn yaml_apply_dialog(
                 RichText::new("Apply YAML Changes")
                     .size(15.0)
                     .strong()
-                    .color(theme::FG),
+                    .color(theme::fg()),
             );
             ui.add_space(4.0);
             ui.label(
                 RichText::new("Review the diff before running a server-side apply.")
                     .size(12.0)
-                    .color(theme::FG_MUTED),
+                    .color(theme::fg_muted()),
             );
             ui.add_space(10.0);
             egui::Frame::new()
-                .fill(theme::SURFACE)
+                .fill(theme::surface())
                 .corner_radius(0.0)
                 .inner_margin(egui::Margin::same(10))
                 .show(ui, |ui| {
@@ -1004,7 +1140,7 @@ pub fn yaml_apply_dialog(
 
             if let Some(error) = error {
                 ui.add_space(10.0);
-                ui.label(RichText::new(error).size(12.0).color(theme::BAD));
+                ui.label(RichText::new(error).size(12.0).color(theme::bad()));
             }
 
             ui.add_space(14.0);
@@ -1049,8 +1185,8 @@ pub fn forward_dialog(
         .backdrop_color(Color32::from_black_alpha(140))
         .frame(
             egui::Frame::new()
-                .fill(theme::SURFACE_SECONDARY)
-                .stroke(Stroke::new(1.0, theme::EDGE))
+                .fill(theme::surface_secondary())
+                .stroke(Stroke::new(1.0, theme::edge()))
                 .corner_radius(0.0)
                 .inner_margin(egui::Margin::same(16)),
         )
@@ -1060,12 +1196,16 @@ pub fn forward_dialog(
                 RichText::new("New port forward")
                     .size(15.0)
                     .strong()
-                    .color(theme::FG),
+                    .color(theme::fg()),
             );
             ui.add_space(10.0);
 
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Resource").size(12.0).color(theme::FG_MUTED));
+                ui.label(
+                    RichText::new("Resource")
+                        .size(12.0)
+                        .color(theme::fg_muted()),
+                );
                 for (target, label) in [
                     (crate::portforward::Target::Pod, "Pod"),
                     (crate::portforward::Target::Service, "Service"),
@@ -1086,7 +1226,7 @@ pub fn forward_dialog(
             ui.label(
                 RichText::new("leave the local port empty to pick a free one")
                     .size(10.5)
-                    .color(theme::FG_MUTED),
+                    .color(theme::fg_muted()),
             );
             ui.add_space(4.0);
             field(ui, "Remote port", &mut dialog.remote_port);
@@ -1094,13 +1234,13 @@ pub fn forward_dialog(
                 ui.label(
                     RichText::new(format!("{} listens on {}", dialog.name, dialog.ports))
                         .size(10.5)
-                        .color(theme::FG_MUTED),
+                        .color(theme::fg_muted()),
                 );
             }
 
             if let Some(error) = &dialog.error {
                 ui.add_space(8.0);
-                ui.label(RichText::new(error).size(11.5).color(theme::BAD));
+                ui.label(RichText::new(error).size(11.5).color(theme::bad()));
             }
 
             ui.add_space(14.0);
@@ -1109,9 +1249,9 @@ pub fn forward_dialog(
                     egui::Button::new(
                         RichText::new("Start forward")
                             .size(12.5)
-                            .color(theme::SURFACE),
+                            .color(theme::surface()),
                     )
-                    .fill(theme::ACCENT),
+                    .fill(theme::accent()),
                 );
                 if start.clicked() {
                     choice = ForwardChoice::Start;
@@ -1131,7 +1271,7 @@ pub fn forward_dialog(
 /// One labelled text field of the forward dialog.
 fn field(ui: &mut Ui, label: &str, value: &mut String) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(label).size(12.0).color(theme::FG_MUTED));
+        ui.label(RichText::new(label).size(12.0).color(theme::fg_muted()));
         ui.add(
             egui::TextEdit::singleline(value)
                 .desired_width(240.0)
@@ -1159,23 +1299,31 @@ pub fn confirm_dialog(
         .backdrop_color(Color32::from_black_alpha(140))
         .frame(
             egui::Frame::new()
-                .fill(theme::SURFACE_SECONDARY)
-                .stroke(Stroke::new(1.0, theme::EDGE))
+                .fill(theme::surface_secondary())
+                .stroke(Stroke::new(1.0, theme::edge()))
                 .corner_radius(0.0)
                 .inner_margin(egui::Margin::same(16)),
         )
         .show(ctx, |ui| {
             ui.set_width(420.0);
-            ui.label(RichText::new(title).size(15.0).strong().color(theme::FG));
+            ui.label(RichText::new(title).size(15.0).strong().color(theme::fg()));
             ui.add_space(8.0);
-            ui.label(RichText::new(message).size(13.0).color(theme::FG_SECONDARY));
+            ui.label(
+                RichText::new(message)
+                    .size(13.0)
+                    .color(theme::fg_secondary()),
+            );
             ui.add_space(16.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let fill = if danger { theme::BAD } else { theme::ACCENT };
+                let fill = if danger {
+                    theme::bad()
+                } else {
+                    theme::accent()
+                };
                 let galley = ui.painter().layout_no_wrap(
                     confirm_label.to_string(),
                     FontId::proportional(13.0),
-                    theme::SURFACE,
+                    theme::surface(),
                 );
                 let (rect, resp) =
                     ui.allocate_exact_size(Vec2::new(galley.size().x + 28.0, 30.0), Sense::click());
@@ -1185,8 +1333,11 @@ pub fn confirm_dialog(
                     fill
                 };
                 ui.painter().rect_filled(rect, 0.0, fill);
-                ui.painter()
-                    .galley(rect.center() - galley.size() / 2.0, galley, theme::SURFACE);
+                ui.painter().galley(
+                    rect.center() - galley.size() / 2.0,
+                    galley,
+                    theme::surface(),
+                );
                 if resp.clicked() {
                     result = Confirm::Accept;
                 }
@@ -1207,8 +1358,8 @@ pub fn scale_dialog(ctx: &egui::Context, name: &str, current: i64, value: &mut i
         .backdrop_color(Color32::from_black_alpha(140))
         .frame(
             egui::Frame::new()
-                .fill(theme::SURFACE_SECONDARY)
-                .stroke(Stroke::new(1.0, theme::EDGE))
+                .fill(theme::surface_secondary())
+                .stroke(Stroke::new(1.0, theme::edge()))
                 .corner_radius(0.0)
                 .inner_margin(egui::Margin::same(16)),
         )
@@ -1218,10 +1369,10 @@ pub fn scale_dialog(ctx: &egui::Context, name: &str, current: i64, value: &mut i
                 RichText::new("Scale Deployment")
                     .size(15.0)
                     .strong()
-                    .color(theme::FG),
+                    .color(theme::fg()),
             );
             ui.add_space(2.0);
-            ui.label(RichText::new(name).size(12.0).color(theme::FG_MUTED));
+            ui.label(RichText::new(name).size(12.0).color(theme::fg_muted()));
             ui.add_space(16.0);
             ui.vertical_centered(|ui| {
                 ui.horizontal(|ui| {
@@ -1234,17 +1385,18 @@ pub fn scale_dialog(ctx: &egui::Context, name: &str, current: i64, value: &mut i
                     }
                     let mut text = value.to_string();
                     let (rect, _) = ui.allocate_exact_size(Vec2::new(80.0, 40.0), Sense::hover());
-                    ui.painter().rect_filled(rect, 0.0, theme::SURFACE_TERTIARY);
+                    ui.painter()
+                        .rect_filled(rect, 0.0, theme::surface_tertiary());
                     ui.painter().rect_stroke(
                         rect,
                         0.0,
-                        Stroke::new(1.0, theme::EDGE),
+                        Stroke::new(1.0, theme::edge()),
                         egui::StrokeKind::Inside,
                     );
                     let font = FontId::monospace(18.0);
-                    let galley = ui.painter().layout_no_wrap(text.clone(), font, theme::FG);
+                    let galley = ui.painter().layout_no_wrap(text.clone(), font, theme::fg());
                     ui.painter()
-                        .galley(rect.center() - galley.size() / 2.0, galley, theme::FG);
+                        .galley(rect.center() - galley.size() / 2.0, galley, theme::fg());
                     let resp = ui.interact(rect, ui.id().with("scale-input"), Sense::click());
                     if resp.clicked() {
                         // one click = one replica, which is what the Vue number
@@ -1265,7 +1417,7 @@ pub fn scale_dialog(ctx: &egui::Context, name: &str, current: i64, value: &mut i
                 ui.label(
                     RichText::new(format!("Current: {current} replicas{arrow}"))
                         .size(12.0)
-                        .color(theme::FG_MUTED),
+                        .color(theme::fg_muted()),
                 );
                 if *value == 0 {
                     ui.add_space(6.0);
@@ -1275,7 +1427,7 @@ pub fn scale_dialog(ctx: &egui::Context, name: &str, current: i64, value: &mut i
                             crate::icons::ALERT
                         ))
                         .size(12.0)
-                        .color(theme::WARN),
+                        .color(theme::warn()),
                     );
                 }
             });
@@ -1287,16 +1439,16 @@ pub fn scale_dialog(ctx: &egui::Context, name: &str, current: i64, value: &mut i
                     "Scale"
                 };
                 let fill = if *value == 0 {
-                    theme::BAD
+                    theme::bad()
                 } else {
-                    theme::ACCENT
+                    theme::accent()
                 };
                 let enabled = *value != current;
                 // dark-on-tertiary was ~1.2:1, i.e. an invisible label
                 let text = if enabled {
-                    theme::SURFACE
+                    theme::surface()
                 } else {
-                    theme::FG_MUTED
+                    theme::fg_muted()
                 };
                 let galley = ui.painter().layout_no_wrap(
                     label.to_string(),
@@ -1311,11 +1463,14 @@ pub fn scale_dialog(ctx: &egui::Context, name: &str, current: i64, value: &mut i
                     if enabled {
                         fill
                     } else {
-                        theme::SURFACE_TERTIARY
+                        theme::surface_tertiary()
                     },
                 );
-                ui.painter()
-                    .galley(rect.center() - galley.size() / 2.0, galley, theme::SURFACE);
+                ui.painter().galley(
+                    rect.center() - galley.size() / 2.0,
+                    galley,
+                    theme::surface(),
+                );
                 if resp.clicked() && enabled {
                     result = Confirm::Accept;
                 }
@@ -1331,12 +1486,12 @@ pub fn scale_dialog(ctx: &egui::Context, name: &str, current: i64, value: &mut i
 fn square_button(ui: &mut Ui, icon: char, enabled: bool) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
     if enabled && resp.hovered() {
-        ui.painter().rect_filled(rect, 0.0, theme::SURFACE_HOVER);
+        ui.painter().rect_filled(rect, 0.0, theme::surface_hover());
     }
     ui.painter().rect_stroke(
         rect,
         0.0,
-        Stroke::new(1.0, theme::EDGE),
+        Stroke::new(1.0, theme::edge()),
         egui::StrokeKind::Inside,
     );
     ui.painter().text(
@@ -1344,7 +1499,11 @@ fn square_button(ui: &mut Ui, icon: char, enabled: bool) -> egui::Response {
         Align2::CENTER_CENTER,
         icon,
         FontId::proportional(18.0),
-        if enabled { theme::FG } else { theme::FG_MUTED },
+        if enabled {
+            theme::fg()
+        } else {
+            theme::fg_muted()
+        },
     );
     resp
 }

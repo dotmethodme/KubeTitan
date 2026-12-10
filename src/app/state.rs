@@ -272,9 +272,19 @@ impl App {
             namespace: self.namespace.clone(),
             context: Some(self.context.clone()),
             drawer_width: Some(self.drawer_width),
+            theme: crate::theme::current(),
         };
         if let Err(e) = settings::save(&settings) {
             self.flash_status(format!("Could not save settings: {e}"));
         }
+    }
+
+    /// Switch the colour theme now and remember it.
+    pub fn set_theme(&mut self, theme: crate::theme::Theme) {
+        if crate::theme::current() == theme {
+            return;
+        }
+        crate::theme::install(&self.egui_ctx, theme);
+        self.save_settings();
     }
 }
