@@ -49,7 +49,7 @@ impl Cell {
         Self {
             text: text.into(),
             mono: true,
-            color: Some(theme::FG_MUTED),
+            color: Some(theme::fg_muted()),
             ..Default::default()
         }
     }
@@ -845,11 +845,11 @@ pub fn human_age(created_sec: i64) -> String {
 /// is available — the Vue views use exactly these three states.
 fn health_dot(ready: i64, desired: i64) -> Color32 {
     if desired > 0 && ready >= desired {
-        theme::OK
+        theme::ok()
     } else if ready > 0 {
-        theme::WARN
+        theme::warn()
     } else {
-        theme::BAD
+        theme::bad()
     }
 }
 
@@ -1006,13 +1006,13 @@ fn cells_jobs(obj: &DynamicObject, _ctx: &RowCtx) -> Vec<Cell> {
             })
     };
     let dot = if condition("Failed") {
-        theme::BAD
+        theme::bad()
     } else if condition("Complete") || succeeded >= completions {
-        theme::OK
+        theme::ok()
     } else if failed > 0 {
-        theme::BAD
+        theme::bad()
     } else {
-        theme::WARN
+        theme::warn()
     };
 
     // Duration: completed jobs use completionTime - startTime, running jobs
@@ -1046,11 +1046,11 @@ fn cells_cronjobs(obj: &DynamicObject, _ctx: &RowCtx) -> Vec<Cell> {
         .and_then(Value::as_array)
         .map_or(0, Vec::len);
     let dot = if suspend {
-        theme::FG_MUTED
+        theme::fg_muted()
     } else if active > 0 {
-        theme::OK
+        theme::ok()
     } else {
-        theme::INFO
+        theme::info()
     };
     let last = str_at(obj, "status.lastScheduleTime")
         .and_then(|s| parse_secs(&s))
@@ -1078,11 +1078,11 @@ fn cells_nodes(obj: &DynamicObject, _ctx: &RowCtx) -> Vec<Cell> {
         .unwrap_or(false);
     let unschedulable = at(obj, "spec.unschedulable") == Some(&Value::Bool(true));
     let (dot, status) = if unschedulable {
-        (theme::WARN, "SchedulingDisabled")
+        (theme::warn(), "SchedulingDisabled")
     } else if ready {
-        (theme::OK, "Ready")
+        (theme::ok(), "Ready")
     } else {
-        (theme::BAD, "NotReady")
+        (theme::bad(), "NotReady")
     };
 
     let roles: Vec<String> = labels_of(obj)
@@ -1120,9 +1120,9 @@ fn cells_nodes(obj: &DynamicObject, _ctx: &RowCtx) -> Vec<Cell> {
 fn cells_namespaces(obj: &DynamicObject, _ctx: &RowCtx) -> Vec<Cell> {
     let phase = str_at(obj, "status.phase").unwrap_or_else(|| "Active".into());
     let color = if phase == "Active" {
-        theme::OK
+        theme::ok()
     } else {
-        theme::WARN
+        theme::warn()
     };
     let labels = labels_of(obj);
     let summary = if labels.is_empty() {

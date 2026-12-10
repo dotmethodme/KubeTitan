@@ -83,6 +83,10 @@ pub enum Command {
     /// Stamp each log line. Restarts the stream: the apiserver only stamps what
     /// the request asked it to.
     LogTimestamps { value: bool },
+    /// Open or close the settings dialog.
+    Settings { open: bool },
+    /// Switch the colour theme: `classic` or `blueprint`.
+    Theme { name: String },
     /// Close the window and exit; the reply lands before the app goes down.
     Quit,
 }
@@ -128,6 +132,9 @@ pub struct State {
     pub log_timestamps: bool,
     /// Width of the resource drawer, as dragged (or defaulted).
     pub drawer_width: f32,
+    /// classic | blueprint
+    pub theme: String,
+    pub settings_open: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub terminal: Option<TerminalState>,
 }
@@ -322,6 +329,14 @@ pub fn apply(app: &mut App, cmd: Command) -> Reply {
             app.drawer_width = value.clamp(crate::drawer::MIN_W, crate::drawer::MAX_W);
         }
         Command::LogTimestamps { value } => app.set_log_timestamps(value),
+        Command::Settings { open } => app.settings_open = open,
+        Command::Theme { name } => match crate::theme::Theme::ALL
+            .into_iter()
+            .find(|t| t.name().eq_ignore_ascii_case(&name))
+        {
+            Some(theme) => app.set_theme(theme),
+            None => return failed(format!("unknown theme `{name}`")),
+        },
     }
     Reply {
         ok: true,
@@ -444,6 +459,8 @@ fn state(app: &App) -> State {
         log_follow: app.log_follow,
         log_timestamps: app.log_timestamps,
         drawer_width: app.drawer_width,
+        theme: crate::theme::current().name().to_lowercase(),
+        settings_open: app.settings_open,
         terminal: app
             .terminals
             .iter()

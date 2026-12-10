@@ -102,6 +102,7 @@ impl App {
             || self.pending.is_some()
             || self.forward_dialog.is_some()
             || self.shortcuts_open
+            || self.settings_open
             || self.yaml_review
     }
 
@@ -119,6 +120,8 @@ impl App {
             self.forward_dialog = None;
         } else if self.shortcuts_open {
             self.shortcuts_open = false;
+        } else if self.settings_open {
+            self.settings_open = false;
         } else if self.data_edit.is_some() {
             // an edit in progress is the first thing Escape backs out of
             self.cancel_data_edit();

@@ -147,11 +147,11 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 .as_shape(rect, 0.0),
             );
             ui.painter()
-                .rect_filled(rect, 0.0, theme::SURFACE_SECONDARY);
+                .rect_filled(rect, 0.0, theme::surface_secondary());
             ui.painter().rect_stroke(
                 rect,
                 0.0,
-                egui::Stroke::new(1.0, theme::EDGE),
+                egui::Stroke::new(1.0, theme::edge()),
                 egui::StrokeKind::Inside,
             );
 
@@ -171,7 +171,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 // a hairline on the edge, so the drag target is visible
                 ui.painter().line_segment(
                     [grip.center_top(), grip.center_bottom()],
-                    egui::Stroke::new(1.0, theme::EDGE_HOVER),
+                    egui::Stroke::new(1.0, theme::edge_hover()),
                 );
             }
             if grip_response.dragged() {
@@ -287,7 +287,7 @@ fn data_tab(
                 if entries.len() == 1 { "key" } else { "keys" }
             ))
             .size(11.0)
-            .color(theme::FG_MUTED),
+            .color(theme::fg_muted()),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if editing {
@@ -323,7 +323,7 @@ fn data_tab(
                     RichText::new(&key)
                         .monospace()
                         .size(11.5)
-                        .color(theme::FG_MUTED),
+                        .color(theme::fg_muted()),
                 );
                 ui.add_space(4.0);
 
@@ -346,9 +346,9 @@ fn data_tab(
                         egui::Stroke::new(
                             1.0,
                             if response.has_focus() {
-                                theme::ACCENT
+                                theme::accent()
                             } else {
-                                theme::EDGE
+                                theme::edge()
                             },
                         ),
                         egui::StrokeKind::Inside,
@@ -367,11 +367,11 @@ fn data_tab(
                         egui::vec2(ui.available_width(), ROW_H),
                         egui::Sense::click(),
                     );
-                    ui.painter().rect_filled(rect, 0.0, theme::SURFACE);
+                    ui.painter().rect_filled(rect, 0.0, theme::surface());
                     ui.painter().rect_stroke(
                         rect,
                         0.0,
-                        egui::Stroke::new(1.0, theme::EDGE),
+                        egui::Stroke::new(1.0, theme::edge()),
                         egui::StrokeKind::Inside,
                     );
                     let mut inner = ui.new_child(
@@ -384,7 +384,7 @@ fn data_tab(
                             RichText::new(&value)
                                 .monospace()
                                 .size(11.5)
-                                .color(theme::FG),
+                                .color(theme::fg()),
                         )
                         .truncate(),
                     );
@@ -439,14 +439,14 @@ fn drawer_header(ui: &mut Ui, kind: &Kind, name: &str, just_copied: bool) -> Hea
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 40.0), egui::Sense::hover());
     ui.painter().line_segment(
         [rect.left_bottom(), rect.right_bottom()],
-        egui::Stroke::new(1.0, theme::EDGE),
+        egui::Stroke::new(1.0, theme::edge()),
     );
     ui.painter().text(
         egui::pos2(rect.left() + DRAWER_PAD, rect.center().y),
         Align2::LEFT_CENTER,
         kind.icon,
         FontId::proportional(16.0),
-        theme::ACCENT,
+        theme::accent(),
     );
 
     // the icons own the right end of the header, so the title is clipped short
@@ -462,7 +462,7 @@ fn drawer_header(ui: &mut Ui, kind: &Kind, name: &str, just_copied: bool) -> Hea
             Align2::LEFT_CENTER,
             name,
             FontId::monospace(13.0),
-            theme::FG,
+            theme::fg(),
         );
 
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_max(
@@ -470,15 +470,17 @@ fn drawer_header(ui: &mut Ui, kind: &Kind, name: &str, just_copied: bool) -> Hea
         rect.max,
     )));
     child.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        if widgets::icon_button(ui, crate::icons::CLOSE, theme::FG_SECONDARY, theme::FG).clicked() {
+        if widgets::icon_button(ui, crate::icons::CLOSE, theme::fg_secondary(), theme::fg())
+            .clicked()
+        {
             action = HeaderAction::Close;
         }
         if kind.actions.contains(&Action::Delete)
             && widgets::icon_button(
                 ui,
                 crate::icons::DELETE_OUTLINE,
-                theme::FG_SECONDARY,
-                theme::BAD,
+                theme::fg_secondary(),
+                theme::bad(),
             )
             .on_hover_text(format!("Delete {}", kind.kind))
             .clicked()
@@ -487,7 +489,7 @@ fn drawer_header(ui: &mut Ui, kind: &Kind, name: &str, just_copied: bool) -> Hea
         }
 
         if just_copied {
-            ui.label(RichText::new("Copied").size(11.0).color(theme::OK));
+            ui.label(RichText::new("Copied").size(11.0).color(theme::ok()));
         }
     });
     action
@@ -529,9 +531,9 @@ impl Tone {
     fn color(self) -> Option<egui::Color32> {
         match self {
             Tone::Quiet => None,
-            Tone::Ok => Some(theme::OK),
-            Tone::Warn => Some(theme::WARN),
-            Tone::Bad => Some(theme::BAD),
+            Tone::Ok => Some(theme::ok()),
+            Tone::Warn => Some(theme::warn()),
+            Tone::Bad => Some(theme::bad()),
         }
     }
 }
@@ -584,7 +586,7 @@ fn block_title(ui: &mut Ui, title: &str) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 1.0), egui::Sense::hover());
     ui.painter().line_segment(
         [rect.left_top(), rect.right_top()],
-        egui::Stroke::new(1.0, theme::EDGE),
+        egui::Stroke::new(1.0, theme::edge()),
     );
     ui.add_space(6.0);
     section(ui, title);
@@ -963,14 +965,17 @@ fn glance_grid(ui: &mut Ui, pairs: &[(&'static str, String, Tone)]) {
         .spacing([16.0, 7.0])
         .show(ui, |ui| {
             for (index, (label, value, tone)) in pairs.iter().enumerate() {
-                ui.label(RichText::new(*label).size(11.0).color(theme::FG_MUTED));
+                ui.label(RichText::new(*label).size(11.0).color(theme::fg_muted()));
                 let shown = if value.chars().count() > 28 {
                     let cut: String = value.chars().take(27).collect();
                     format!("{cut}…")
                 } else {
                     value.clone()
                 };
-                let text = RichText::new(shown).size(11.5).monospace().color(theme::FG);
+                let text = RichText::new(shown)
+                    .size(11.5)
+                    .monospace()
+                    .color(theme::fg());
                 match tone.color() {
                     Some(color) => {
                         ui.horizontal(|ui| {
@@ -1069,27 +1074,27 @@ fn container_row(
 
     ui.horizontal(|ui| {
         ui.add_space(4.0);
-        dot(ui, tone.color().unwrap_or(theme::FG_MUTED));
+        dot(ui, tone.color().unwrap_or(theme::fg_muted()));
         ui.label(
             RichText::new(ellipsize(name, 24))
                 .size(12.0)
                 .monospace()
-                .color(theme::FG),
+                .color(theme::fg()),
         )
         .on_hover_text(name);
-        ui.label(RichText::new(state).size(11.0).color(theme::FG_SECONDARY));
+        ui.label(RichText::new(state).size(11.0).color(theme::fg_secondary()));
         ui.label(
             RichText::new(ellipsize(&image, 22))
                 .size(11.0)
                 .monospace()
-                .color(theme::FG_MUTED),
+                .color(theme::fg_muted()),
         )
         .on_hover_text(&image);
         if restarts > 0 {
             let color = if restarts < 10 {
-                theme::WARN
+                theme::warn()
             } else {
-                theme::BAD
+                theme::bad()
             };
             ui.label(
                 RichText::new(format!("{restarts} rests"))
@@ -1101,7 +1106,7 @@ fn container_row(
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_space(6.0);
             let link = ui.add(
-                egui::Button::new(RichText::new("Logs").size(11.0).color(theme::ACCENT))
+                egui::Button::new(RichText::new("Logs").size(11.0).color(theme::accent()))
                     .frame(false),
             );
             if link.clicked() {
@@ -1140,7 +1145,7 @@ fn usage_block(ui: &mut Ui, timeline: &Result<crate::prometheus::Timeline, Strin
     let timeline = match timeline {
         Ok(timeline) => timeline,
         Err(error) => {
-            ui.label(RichText::new(error).size(11.0).color(theme::FG_MUTED));
+            ui.label(RichText::new(error).size(11.0).color(theme::fg_muted()));
             return;
         }
     };
@@ -1162,12 +1167,12 @@ fn usage_block(ui: &mut Ui, timeline: &Result<crate::prometheus::Timeline, Strin
 /// A labelled sparkline with the current value under it.
 fn spark(ui: &mut Ui, label: &str, points: &[(i64, f64)], format: fn(f64) -> String) {
     ui.vertical(|ui| {
-        ui.label(RichText::new(label).size(10.5).color(theme::FG_MUTED));
+        ui.label(RichText::new(label).size(10.5).color(theme::fg_muted()));
         if points.len() < 2 {
             ui.label(
                 RichText::new("no samples")
                     .size(11.0)
-                    .color(theme::FG_MUTED),
+                    .color(theme::fg_muted()),
             );
             return;
         }
@@ -1180,7 +1185,7 @@ fn spark(ui: &mut Ui, label: &str, points: &[(i64, f64)], format: fn(f64) -> Str
             RichText::new(current)
                 .size(11.5)
                 .monospace()
-                .color(theme::FG),
+                .color(theme::fg()),
         );
     });
 }
@@ -1194,9 +1199,9 @@ fn conditions_block(ui: &mut Ui, conditions: &[Condition], action: &mut Option<G
     block_title(ui, "Conditions");
     for condition in conditions.iter().take(4) {
         let color = match condition.status.as_str() {
-            "True" => theme::OK,
-            "False" => theme::WARN,
-            _ => theme::WARN,
+            "True" => theme::ok(),
+            "False" => theme::warn(),
+            _ => theme::warn(),
         };
         ui.horizontal(|ui| {
             ui.add_space(4.0);
@@ -1205,14 +1210,14 @@ fn conditions_block(ui: &mut Ui, conditions: &[Condition], action: &mut Option<G
                 RichText::new(&condition.type_)
                     .size(12.0)
                     .monospace()
-                    .color(theme::FG),
+                    .color(theme::fg()),
             );
             ui.label(RichText::new(&condition.status).size(11.0).color(color));
             if let Some(sec) = condition.last_transition {
                 ui.label(
                     RichText::new(format!("· {} ago", human_age(sec)))
                         .size(10.5)
-                        .color(theme::FG_MUTED),
+                        .color(theme::fg_muted()),
                 );
             }
         });
@@ -1226,7 +1231,7 @@ fn conditions_block(ui: &mut Ui, conditions: &[Condition], action: &mut Option<G
                     egui::Button::new(
                         RichText::new(format!("{more} more in the Conditions tab"))
                             .size(11.0)
-                            .color(theme::FG_MUTED),
+                            .color(theme::fg_muted()),
                     )
                     .frame(false),
                 )
@@ -1257,7 +1262,7 @@ fn metadata_block(
         let (rect, response) =
             ui.allocate_exact_size(egui::vec2(ui.available_width(), 18.0), egui::Sense::click());
         if response.hovered() {
-            ui.painter().rect_filled(rect, 0.0, theme::SURFACE_HOVER);
+            ui.painter().rect_filled(rect, 0.0, theme::surface_hover());
         }
         let key_w = rect.width() * 0.45;
         let key_rect = egui::Rect::from_min_size(rect.min, egui::vec2(key_w, rect.height()));
@@ -1270,14 +1275,14 @@ fn metadata_block(
             Align2::LEFT_CENTER,
             key,
             FontId::monospace(11.0),
-            theme::FG_MUTED,
+            theme::fg_muted(),
         );
         ui.painter().with_clip_rect(value_rect).text(
             egui::pos2(value_rect.left() + 10.0, value_rect.center().y),
             Align2::LEFT_CENTER,
             value,
             FontId::monospace(11.0),
-            theme::FG,
+            theme::fg(),
         );
         if response.clicked() {
             *action = Some(GeneralAction::Copy(full.clone()));
@@ -1295,7 +1300,7 @@ fn raw_block(ui: &mut Ui, object: &kube::core::DynamicObject) {
             continue;
         }
         ui.add_space(10.0);
-        egui::CollapsingHeader::new(RichText::new(title).size(11.0).color(theme::FG_MUTED))
+        egui::CollapsingHeader::new(RichText::new(title).size(11.0).color(theme::fg_muted()))
             .id_salt(("drawer_raw", title))
             .default_open(false)
             .show(ui, |ui| {
@@ -1318,7 +1323,7 @@ fn events_block(ui: &mut Ui, events: &[crate::cluster::EventRow]) {
         egui::CollapsingHeader::new(
             RichText::new(format!("Show all {} events", sorted.len()))
                 .size(11.0)
-                .color(theme::FG_MUTED),
+                .color(theme::fg_muted()),
         )
         .id_salt("drawer_events_all")
         .default_open(false)
@@ -1333,7 +1338,7 @@ fn section(ui: &mut Ui, title: &str) {
     ui.label(
         RichText::new(title.to_uppercase())
             .size(10.5)
-            .color(theme::FG_MUTED),
+            .color(theme::fg_muted()),
     );
     ui.add_space(4.0);
 }
@@ -1348,7 +1353,7 @@ fn grid(ui: &mut Ui, fields: &[(String, String)]) {
             ui.label(
                 RichText::new(format!("{label}:"))
                     .size(12.0)
-                    .color(theme::FG_MUTED),
+                    .color(theme::fg_muted()),
             );
             if multiline {
                 ui.add_space(4.0);
@@ -1361,13 +1366,18 @@ fn grid(ui: &mut Ui, fields: &[(String, String)]) {
                     RichText::new(value)
                         .size(11.5)
                         .monospace()
-                        .color(theme::FG_SECONDARY),
+                        .color(theme::fg_secondary()),
                 );
             });
         } else {
             ui.horizontal(|ui| {
                 ui.add_space(16.0);
-                ui.label(RichText::new(value).size(12.5).monospace().color(theme::FG));
+                ui.label(
+                    RichText::new(value)
+                        .size(12.5)
+                        .monospace()
+                        .color(theme::fg()),
+                );
             });
         }
         ui.add_space(2.0);
@@ -1543,12 +1553,16 @@ fn logs_tab(ui: &mut Ui, app: &mut App) {
         ui.label(
             RichText::new(format!("{} lines", app.logs.len()))
                 .size(11.0)
-                .color(theme::FG_MUTED),
+                .color(theme::fg_muted()),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_space(6.0);
             if ui
-                .button(RichText::new("Copy").size(11.0).color(theme::FG_SECONDARY))
+                .button(
+                    RichText::new("Copy")
+                        .size(11.0)
+                        .color(theme::fg_secondary()),
+                )
                 .clicked()
             {
                 ui.ctx().copy_text(app.logs.join("\n"));
@@ -1576,9 +1590,9 @@ fn logs_tab(ui: &mut Ui, app: &mut App) {
                         .monospace()
                         .size(11.5)
                         .color(if *failed {
-                            theme::BAD
+                            theme::bad()
                         } else {
-                            theme::FG_SECONDARY
+                            theme::fg_secondary()
                         }),
                 );
             }
@@ -1697,9 +1711,9 @@ fn conditions_tab(ui: &mut Ui, conditions: &[Condition]) {
             ui.add_space(10.0);
             for c in conditions {
                 let (color, label) = match c.status.as_str() {
-                    "True" => (theme::OK, "True"),
-                    "False" => (theme::BAD, "False"),
-                    other => (theme::WARN, other),
+                    "True" => (theme::ok(), "True"),
+                    "False" => (theme::bad(), "False"),
+                    other => (theme::warn(), other),
                 };
                 let width = ui.available_width() - 24.0;
                 let (rect, _) =
@@ -1709,7 +1723,7 @@ fn conditions_tab(ui: &mut Ui, conditions: &[Condition]) {
                     Align2::LEFT_CENTER,
                     &c.type_,
                     FontId::proportional(12.5),
-                    theme::FG,
+                    theme::fg(),
                 );
                 let time = c
                     .last_transition
@@ -1720,7 +1734,7 @@ fn conditions_tab(ui: &mut Ui, conditions: &[Condition]) {
                     Align2::RIGHT_CENTER,
                     time,
                     FontId::proportional(11.0),
-                    theme::FG_MUTED,
+                    theme::fg_muted(),
                 );
                 ui.painter().text(
                     egui::pos2(rect.left() + 12.0, rect.bottom() + 12.0),
@@ -1735,7 +1749,7 @@ fn conditions_tab(ui: &mut Ui, conditions: &[Condition]) {
                         Align2::LEFT_CENTER,
                         &c.reason,
                         FontId::proportional(11.5),
-                        theme::FG_MUTED,
+                        theme::fg_muted(),
                     );
                 }
                 ui.add_space(34.0);
@@ -1745,7 +1759,7 @@ fn conditions_tab(ui: &mut Ui, conditions: &[Condition]) {
                         ui.label(
                             RichText::new(&c.message)
                                 .size(11.5)
-                                .color(theme::FG_SECONDARY),
+                                .color(theme::fg_secondary()),
                         );
                     });
                     ui.add_space(10.0);
@@ -1775,7 +1789,7 @@ fn yaml_tab(ui: &mut Ui, app: &mut App) {
                 ui.label(
                     RichText::new(format!("{} lines", text.lines().count()))
                         .size(11.0)
-                        .color(theme::FG_MUTED),
+                        .color(theme::fg_muted()),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.add_space(6.0);
@@ -1835,7 +1849,7 @@ fn yaml_tab(ui: &mut Ui, app: &mut App) {
                                 RichText::new(text)
                                     .monospace()
                                     .size(11.5)
-                                    .color(theme::FG_SECONDARY),
+                                    .color(theme::fg_secondary()),
                             );
                         });
                 }
@@ -1848,7 +1862,7 @@ fn yaml_tab(ui: &mut Ui, app: &mut App) {
                 ui.label(
                     RichText::new(format!("Failed to load YAML: {err}"))
                         .size(12.0)
-                        .color(theme::BAD),
+                        .color(theme::bad()),
                 );
             });
         }

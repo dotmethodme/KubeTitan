@@ -277,7 +277,8 @@ fn panel(app: &mut App, ui: &mut Ui) {
         );
         let response = ui.interact(button, ui.id().with("terminal-close"), Sense::click());
         if response.hovered() {
-            ui.painter().rect_filled(button, 0.0, theme::SURFACE_HOVER);
+            ui.painter()
+                .rect_filled(button, 0.0, theme::surface_hover());
         }
         ui.painter().text(
             button.center(),
@@ -285,9 +286,9 @@ fn panel(app: &mut App, ui: &mut Ui) {
             crate::icons::CLOSE,
             FontId::proportional(14.0),
             if response.hovered() {
-                theme::FG
+                theme::fg()
             } else {
-                theme::FG_MUTED
+                theme::fg_muted()
             },
         );
         if response.clicked() {
@@ -346,7 +347,7 @@ fn screen(session: &mut Session, ctx: &egui::Context, ui: &mut Ui, keys: bool) {
         Sense::click_and_drag(),
     );
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 0.0, theme::TERM_BG);
+    painter.rect_filled(rect, 0.0, theme::term_bg());
 
     let screen = session.parser.screen_mut();
     // scrolling back is only a different window onto the same screen; vt100
@@ -384,7 +385,7 @@ fn screen(session: &mut Session, ctx: &egui::Context, ui: &mut Ui, keys: bool) {
                 rect.left() + start as f32 * cell_w,
                 rect.top() + row as f32 * line_h,
             );
-            if style.background != theme::TERM_BG {
+            if style.background != theme::term_bg() {
                 painter.rect_filled(
                     egui::Rect::from_min_size(origin, Vec2::new(width, line_h)),
                     0.0,
@@ -422,7 +423,7 @@ fn screen(session: &mut Session, ctx: &egui::Context, ui: &mut Ui, keys: bool) {
             painter.rect_filled(
                 egui::Rect::from_min_size(egui::pos2(x, y), Vec2::new(1.5, line_h)),
                 0.0,
-                theme::ACCENT,
+                theme::accent(),
             );
         }
         ctx.request_repaint_after(std::time::Duration::from_millis(320));
@@ -436,7 +437,7 @@ fn screen(session: &mut Session, ctx: &egui::Context, ui: &mut Ui, keys: bool) {
                 Align2::LEFT_TOP,
                 line,
                 FontId::monospace(FONT_SIZE),
-                theme::BAD,
+                theme::bad(),
             );
             y += line_h;
         }
@@ -447,7 +448,7 @@ fn screen(session: &mut Session, ctx: &egui::Context, ui: &mut Ui, keys: bool) {
             Align2::LEFT_BOTTOM,
             "[session ended]",
             FontId::monospace(FONT_SIZE),
-            theme::FG_MUTED,
+            theme::fg_muted(),
         );
     }
 
@@ -577,8 +578,8 @@ struct Style {
 impl Style {
     fn of(cell: &vt100::Cell) -> Self {
         let (mut foreground, mut background) = (
-            vt_color(cell.fgcolor(), theme::FG),
-            vt_color(cell.bgcolor(), theme::TERM_BG),
+            vt_color(cell.fgcolor(), theme::term_fg()),
+            vt_color(cell.bgcolor(), theme::term_bg()),
         );
         if cell.inverse() {
             std::mem::swap(&mut foreground, &mut background);

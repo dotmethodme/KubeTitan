@@ -67,19 +67,19 @@ fn a_budget_is_healthy_when_it_can_afford_the_disruption() {
         cells_pdbs,
         pdb(serde_json::Value::Null, serde_json::json!(1)),
     );
-    assert_eq!(rendered[0].dot, Some(theme::WARN));
+    assert_eq!(rendered[0].dot, Some(theme::warn()));
 
     let mut healthy = pdb(serde_json::Value::Null, serde_json::json!(1));
     healthy["status"]["currentHealthy"] = serde_json::json!(3);
     assert_eq!(
         cells(cells_pdbs, healthy)[0].dot,
-        Some(theme::OK),
+        Some(theme::ok()),
         "all desired healthy"
     );
 
     let mut none = pdb(serde_json::Value::Null, serde_json::json!(1));
     none["status"]["currentHealthy"] = serde_json::json!(0);
-    assert_eq!(cells(cells_pdbs, none)[0].dot, Some(theme::BAD));
+    assert_eq!(cells(cells_pdbs, none)[0].dot, Some(theme::bad()));
 }
 
 #[test]
@@ -93,9 +93,9 @@ fn a_job_reports_its_state_in_the_dot() {
             "status": { "succeeded": succeeded, "failed": failed }
         })
     };
-    assert_eq!(cells(cells_jobs, job(1, 0))[0].dot, Some(theme::OK));
-    assert_eq!(cells(cells_jobs, job(0, 2))[0].dot, Some(theme::BAD));
-    assert_eq!(cells(cells_jobs, job(0, 0))[0].dot, Some(theme::WARN));
+    assert_eq!(cells(cells_jobs, job(1, 0))[0].dot, Some(theme::ok()));
+    assert_eq!(cells(cells_jobs, job(0, 2))[0].dot, Some(theme::bad()));
+    assert_eq!(cells(cells_jobs, job(0, 0))[0].dot, Some(theme::warn()));
 }
 
 #[test]
@@ -113,7 +113,7 @@ fn a_job_that_retried_and_succeeded_is_done() {
     }));
     let metrics = MetricsIndex::default();
     let ctx = RowCtx { metrics: &metrics };
-    assert_eq!(cells_jobs(&job, &ctx)[0].dot, Some(theme::OK));
+    assert_eq!(cells_jobs(&job, &ctx)[0].dot, Some(theme::ok()));
 }
 
 fn pod(extra: serde_json::Value) -> DynamicObject {
